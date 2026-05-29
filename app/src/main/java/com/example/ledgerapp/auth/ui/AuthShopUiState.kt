@@ -15,7 +15,23 @@ data class AuthShopUiState(
     val message: String? = null,
     val needsSetup: Boolean = false,
     val shops: List<com.example.ledgerapp.auth.model.Shop> = emptyList(),
-    val currentShop: com.example.ledgerapp.auth.model.Shop? = null
+    val members: List<com.example.ledgerapp.auth.model.ShopMember> = emptyList(),
+    val currentShop: com.example.ledgerapp.auth.model.Shop? = null,
+    val currentUserRole: String? = null,
+    val showJoinShopOption: Boolean = false,
+    val shopIdToJoin: String = "",
+    val showPostSignUpOptions: Boolean = false,
+    val hasResolvedShopState: Boolean = false,
+    
+    // Dashboard Data
+    val totalBalance: Double = 0.0,
+    val totalDebt: Double = 0.0,
+    val totalPayment: Double = 0.0,
+    val customerCount: Int = 0,
+    val recentTransactions: List<com.example.ledgerapp.auth.model.Transaction> = emptyList(),
+    
+    // Navigation
+    val currentTab: Int = 0
 )
 
 

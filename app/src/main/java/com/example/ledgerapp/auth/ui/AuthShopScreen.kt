@@ -1,7 +1,12 @@
 package com.example.ledgerapp.auth.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -21,20 +26,37 @@ fun AuthShopRoute(
                 onAction = {
                     if (state.isSigningUp) viewModel.signUpWithEmail() else viewModel.signInWithEmail()
                 }
+                ,
+                onShopIdToJoinChange = viewModel::onShopIdToJoinChange,
+                onClearPostSignUpOptions = viewModel::clearPostSignUpOptions
             )
         }
-        state.needsSetup -> {
+        state.isLoading && !state.hasResolvedShopState -> {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        }
+        state.needsSetup || state.currentShop == null -> {
             SetupScreen(
                 state = state,
                 onShopNameChange = viewModel::onShopNameChange,
                 onCreateShop = viewModel::createShop,
-                onSignOut = viewModel::signOut
+                onSignOut = viewModel::signOut,
+                onToggleJoinShop = viewModel::toggleJoinShopOption,
+                onShopIdToJoinChange = viewModel::onShopIdToJoinChange,
+                onJoinShop = viewModel::joinExistingShop
             )
         }
         else -> {
             DashboardScreen(
                 state = state,
-                onSignOut = viewModel::signOut
+                onInviteeEmailChange = viewModel::onInviteeIdentifierChange,
+                onSignOut = viewModel::signOut,
+                onRefresh = viewModel::refreshDashboard,
+                onTabChange = viewModel::onTabChange
             )
         }
     }

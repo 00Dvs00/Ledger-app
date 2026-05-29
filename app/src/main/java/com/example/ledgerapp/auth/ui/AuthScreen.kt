@@ -16,7 +16,9 @@ fun AuthScreen(
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onToggleMode: () -> Unit,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    onShopIdToJoinChange: (String) -> Unit = {},
+    onClearPostSignUpOptions: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -80,6 +82,38 @@ fun AuthScreen(
                 modifier = Modifier.padding(top = 16.dp),
                 fontSize = 14.sp
             )
+        }
+
+        // After signup guide: allow the user to provide a Shop ID they wish to join later
+        if (state.showPostSignUpOptions) {
+            Spacer(modifier = Modifier.height(20.dp))
+            Text("Next steps", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                "You can create a new shop or join an existing shop using a Shop ID. If you provide a Shop ID below we will join it after you sign in.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+
+            OutlinedTextField(
+                value = state.shopIdToJoin,
+                onValueChange = onShopIdToJoinChange,
+                label = { Text("Shop ID (optional)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    // Switch to sign-in mode so the user can sign in and complete join/create
+                    onToggleMode()
+                }, modifier = Modifier.weight(1f)) {
+                    Text("Sign In to Continue")
+                }
+                OutlinedButton(onClick = onClearPostSignUpOptions, modifier = Modifier.weight(1f)) {
+                    Text("Skip")
+                }
+            }
         }
     }
 }
