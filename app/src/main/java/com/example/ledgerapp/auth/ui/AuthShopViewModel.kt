@@ -4,15 +4,19 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.example.ledgerapp.auth.domain.AuthShopRepository
 import com.example.ledgerapp.auth.model.AuthSession
+import com.example.ledgerapp.domain.repository.CustomerRepository
+import com.example.ledgerapp.domain.repository.TransactionRepository
 import com.example.ledgerapp.ui.base.BaseViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 @HiltViewModel
 class AuthShopViewModel @Inject constructor(
-    private val repository: AuthShopRepository
+    private val repository: AuthShopRepository,
+    private val customerRepository: CustomerRepository,
+    private val transactionRepository: TransactionRepository
 ) : BaseViewModel<AuthShopUiState>(AuthShopUiState()) {
 
     init {
@@ -37,6 +41,12 @@ class AuthShopViewModel @Inject constructor(
                         joinExistingShop()
                     }
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.selectedShopIdFlow.filterNotNull().collectLatest { shopId ->
+                fetchDashboardData(shopId)
             }
         }
     }
@@ -68,7 +78,6 @@ class AuthShopViewModel @Inject constructor(
                                 )
                             }
                             fetchMembers(selectedShop.id)
-                            fetchDashboardData(selectedShop.id)
                         }
                     },
                     onFailure = { t ->
@@ -115,19 +124,21 @@ class AuthShopViewModel @Inject constructor(
 
     private fun fetchDashboardData(shopId: String) {
         viewModelScope.launch {
-            // Fetch customers count
-            repository.getCustomers(shopId).onSuccess { customers ->
+            // Fetch customers count reactively
+            customerRepository.getCustomers(shopId).collect { customers ->
                 _uiState.update { it.copy(customerCount = customers.size) }
             }
+        }
 
-            // Fetch transactions and calculate metrics
-            repository.getTransactions(shopId).onSuccess { transactions ->
+        viewModelScope.launch {
+            // Fetch transactions reactively and calculate metrics
+            transactionRepository.getTransactionsWithCustomerByShop(shopId).collect { transactions ->
                 var debt = 0.0
                 var payment = 0.0
                 
-                transactions.filter { !it.isVoided }.forEach { trans ->
-                    val amount = trans.amount.toDoubleOrNull() ?: 0.0
-                    when (trans.type) {
+                transactions.filter { !it.transaction.isVoided }.forEach { item ->
+                    val amount = item.transaction.amount.toDoubleOrNull() ?: 0.0
+                    when (item.transaction.type) {
                         "debt" -> debt += amount
                         "payment" -> payment += amount
                     }

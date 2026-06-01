@@ -28,7 +28,7 @@ data class AuthShopUiState(
     val totalDebt: Double = 0.0,
     val totalPayment: Double = 0.0,
     val customerCount: Int = 0,
-    val recentTransactions: List<com.example.ledgerapp.auth.model.Transaction> = emptyList(),
+    val recentTransactions: List<com.example.ledgerapp.domain.repository.TransactionWithCustomer> = emptyList(),
     
     // Navigation
     val currentTab: Int = 0

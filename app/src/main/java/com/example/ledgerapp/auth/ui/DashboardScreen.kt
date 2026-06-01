@@ -6,12 +6,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ledgerapp.customer.ui.CustomerViewModel
+import com.example.ledgerapp.customer.ui.CustomerUiState
+import com.example.ledgerapp.transaction.ui.TransactionViewModel
+import com.example.ledgerapp.transaction.ui.TransactionUiState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,14 +38,23 @@ fun DashboardScreen(
     onInviteeEmailChange: (String) -> Unit,
     onSignOut: () -> Unit,
     onRefresh: () -> Unit,
-    onTabChange: (Int) -> Unit
+    onTabChange: (Int) -> Unit,
+    customerViewModel: CustomerViewModel = hiltViewModel(),
+    transactionViewModel: TransactionViewModel = hiltViewModel()
 ) {
+    val customerState by customerViewModel.uiState.collectAsStateWithLifecycle()
+    val transactionState by transactionViewModel.uiState.collectAsStateWithLifecycle()
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Ledger App")
+                        Text(when(state.currentTab) {
+                            0 -> "Ledger App"
+                            1 -> "Customers"
+                            else -> "Shop Dashboard"
+                        })
                         state.session?.email?.let {
                             Text(
                                 text = "Logged in as: $it",
@@ -76,38 +95,390 @@ fun DashboardScreen(
                     label = { Text("Shop") }
                 )
             }
+        },
+        floatingActionButton = {
+            if (state.currentTab == 0) {
+                FloatingActionButton(onClick = { customerViewModel.toggleCreateDialog(true) }) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Customer")
+                }
+            }
         }
     ) { padding ->
-        when (state.currentTab) {
-            0 -> HomeContent(state, padding)
-            1 -> CustomersContent(state, padding)
-            2 -> ShopTabContent(state, padding, onInviteeEmailChange)
+        if (state.currentTab == 1 && customerState.selectedCustomer != null) {
+            val selectedCustomer = customerState.selectedCustomer!!
+            
+            // Effect to load transactions when a customer is selected
+            androidx.compose.runtime.LaunchedEffect(selectedCustomer.id) {
+                transactionViewModel.loadTransactions(selectedCustomer.id)
+            }
+
+            CustomerProfileContent(
+                customer = selectedCustomer,
+                state = transactionState,
+                padding = padding,
+                onBack = { customerViewModel.selectCustomer(null) },
+                onArchive = customerViewModel::archiveCustomer,
+                onAddDebt = { transactionViewModel.toggleAddDialog(true, "debt") },
+                onAddPayment = { transactionViewModel.toggleAddDialog(true, "payment") },
+                onVoid = transactionViewModel::voidTransaction
+            )
+
+            if (transactionState.showAddDialog) {
+                AddTransactionDialog(
+                    state = transactionState,
+                    onAmountChange = transactionViewModel::onAmountChange,
+                    onNoteChange = transactionViewModel::onNoteChange,
+                    onDismiss = { transactionViewModel.toggleAddDialog(false) },
+                    onConfirm = { transactionViewModel.addTransaction(selectedCustomer.id) }
+                )
+            }
+        } else {
+            when (state.currentTab) {
+                0 -> HomeContent(state, padding)
+                1 -> CustomersContent(
+                    state = customerState, 
+                    padding = padding,
+                    onQueryChange = customerViewModel::onSearchQueryChange,
+                    onCustomerClick = customerViewModel::selectCustomer
+                )
+                2 -> ShopTabContent(state, padding, onInviteeEmailChange)
+            }
+        }
+
+        if (customerState.showCreateDialog) {
+            AlertDialog(
+                onDismissRequest = { customerViewModel.toggleCreateDialog(false) },
+                title = { Text("New Customer") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (customerState.duplicateWarning != null) {
+                            Text(
+                                text = customerState.duplicateWarning!!,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        OutlinedTextField(
+                            value = customerState.firstName,
+                            onValueChange = customerViewModel::onFirstNameChange,
+                            label = { Text("First Name *") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = customerState.lastName,
+                            onValueChange = customerViewModel::onLastNameChange,
+                            label = { Text("Last Name *") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = customerState.reference,
+                            onValueChange = customerViewModel::onReferenceChange,
+                            label = { Text("Reference / Phone (Optional)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = customerState.initialAmount,
+                            onValueChange = customerViewModel::onInitialAmountChange,
+                            label = { Text("Initial Debt Amount (Optional)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                            ),
+                            singleLine = true
+                        )
+                        if (customerState.errorMessage != null) {
+                            Text(
+                                text = customerState.errorMessage!!,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = customerViewModel::createCustomer) {
+                        Text(if (customerState.duplicateWarning != null) "Confirm Anyway" else "Create")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { customerViewModel.toggleCreateDialog(false) }) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
     }
 }
 
 @Composable
 fun HomeContent(state: AuthShopUiState, padding: PaddingValues) {
-    Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "Welcome to Ledger App",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold
-            )
-            state.currentShop?.let {
-                Text(text = it.name, style = MaterialTheme.typography.titleMedium)
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(
+                    text = "Recent Updates",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                state.currentShop?.let {
+                    Text(text = it.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Select a tab below to manage your ledger.")
+        }
+
+        if (state.recentTransactions.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight(0.7f), 
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No recent updates yet.")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Add customers and transactions to see them here.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        } else {
+            items(state.recentTransactions) { item ->
+                RecentTransactionItem(item = item)
+            }
         }
     }
 }
 
 @Composable
-fun CustomersContent(state: AuthShopUiState, padding: PaddingValues) {
-    Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-        Text("Customers List Coming Soon")
+fun CustomersContent(
+    state: CustomerUiState, 
+    padding: PaddingValues,
+    onQueryChange: (String) -> Unit,
+    onCustomerClick: (com.example.ledgerapp.auth.model.Customer) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+            .padding(16.dp)
+    ) {
+        OutlinedTextField(
+            value = state.searchQuery,
+            onValueChange = onQueryChange,
+            label = { Text("Search Customers") },
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (state.isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (state.customers.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No customers found.")
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(state.customers) { item ->
+                    CustomerItem(
+                        customer = item.customer, 
+                        balance = item.balance,
+                        onClick = { onCustomerClick(item.customer) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerProfileContent(
+    customer: com.example.ledgerapp.auth.model.Customer,
+    state: TransactionUiState,
+    padding: PaddingValues,
+    onBack: () -> Unit,
+    onArchive: () -> Unit,
+    onAddDebt: () -> Unit,
+    onAddPayment: () -> Unit,
+    onVoid: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text(
+                text = "${customer.firstName} ${customer.lastName}",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            if (customer.status != "archived") {
+                TextButton(onClick = onArchive) {
+                    Text("Archive", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Current Balance", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "₹${"%.2f".format(state.balance)}", 
+                    fontSize = 32.sp, 
+                    fontWeight = FontWeight.Bold,
+                    color = if (state.balance >= 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Status: ${customer.status.uppercase()}", style = MaterialTheme.typography.labelMedium)
+                    if (!customer.reference.isNullOrBlank()) {
+                        Text("Ref: ${customer.reference}", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        // Quick Actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Button(
+                onClick = onAddDebt,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Add Debt (+)")
+            }
+            Button(
+                onClick = onAddPayment,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Text("Add Payment (-)")
+            }
+        }
+
+        Text("Transaction History", style = MaterialTheme.typography.titleMedium)
+        
+        if (state.isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (state.transactions.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No transactions yet.")
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(state.transactions) { transaction ->
+                    TransactionItem(transaction = transaction)
+                    // In Module 5.11 we could add long-press to void
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddTransactionDialog(
+    state: TransactionUiState,
+    onAmountChange: (String) -> Unit,
+    onNoteChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (state.addType == "debt") "New Debt Entry" else "New Payment Entry") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = state.amount,
+                    onValueChange = onAmountChange,
+                    label = { Text("Amount (₹) *") },
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                    ),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = state.note,
+                    onValueChange = onNoteChange,
+                    label = { Text("Note / Description (Optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (state.errorMessage != null) {
+                    Text(
+                        text = state.errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text("Save Entry")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun CustomerItem(customer: com.example.ledgerapp.auth.model.Customer, balance: Double, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${customer.firstName} ${customer.lastName}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "₹${"%.2f".format(balance)}",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (balance >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+        }
     }
 }
 
@@ -183,8 +554,8 @@ fun ShopTabContent(
                 item {
                     Text("Recent Transactions", style = MaterialTheme.typography.titleMedium)
                 }
-                items(state.recentTransactions) { transaction ->
-                    TransactionItem(transaction = transaction)
+                items(state.recentTransactions) { item ->
+                    RecentTransactionItem(item = item)
                 }
             }
 
@@ -311,6 +682,38 @@ fun StatCard(label: String, value: String, containerColor: androidx.compose.ui.g
 }
 
 @Composable
+fun RecentTransactionItem(item: com.example.ledgerapp.domain.repository.TransactionWithCustomer) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val color = if (item.transaction.type == "debt") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            val prefix = if (item.transaction.type == "debt") "+" else "-"
+            
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${item.customerFirstName} ${item.customerLastName}", 
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${formatDateTime(item.transaction.createdAt)} • By ${item.transaction.createdBy.take(8)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Text(
+                text = "$prefix ₹${item.transaction.amount}",
+                color = color,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
 fun TransactionItem(transaction: com.example.ledgerapp.auth.model.Transaction) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -322,15 +725,35 @@ fun TransactionItem(transaction: com.example.ledgerapp.auth.model.Transaction) {
             val prefix = if (transaction.type == "debt") "+" else "-"
             
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = transaction.note ?: "No note", fontWeight = FontWeight.Medium)
-                Text(text = transaction.createdAt?.take(10) ?: "", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = transaction.note ?: (if (transaction.type == "debt") "Debt" else "Payment"),
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "${formatDateTime(transaction.createdAt)} • By ${transaction.createdBy.take(8)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+
             Text(
                 text = "$prefix ₹${transaction.amount}",
                 color = color,
                 fontWeight = FontWeight.Bold
             )
         }
+    }
+}
+
+private fun formatDateTime(timestamp: String?): String {
+    if (timestamp == null) return ""
+    return try {
+        val millis = timestamp.toLongOrNull() ?: return timestamp.take(16)
+        val date = java.util.Date(millis)
+        val sdf = java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault())
+        sdf.format(date)
+    } catch (e: Exception) {
+        timestamp.take(16)
     }
 }
 
