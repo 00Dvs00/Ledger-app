@@ -20,4 +20,7 @@ interface SyncDao {
 
     @Query("DELETE FROM sync_operations WHERE operationStatus = 'synced'")
     suspend fun clearSyncedOperations()
+
+    @Query("DELETE FROM sync_operations WHERE shopId = :shopId")
+    suspend fun deleteOperationsByShop(shopId: String)
 }

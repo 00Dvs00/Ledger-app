@@ -25,6 +25,9 @@ class AuthShopViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         session = session,
+                        // Do not pre-fill names from session to prevent unwanted autofills (e.g. email parts)
+                        firstName = if (session == null) "" else it.firstName,
+                        lastName = if (session == null) "" else it.lastName,
                         hasResolvedShopState = session == null,
                         needsSetup = if (session == null) false else it.needsSetup,
                         currentShop = if (session == null) null else it.currentShop,
@@ -69,15 +72,20 @@ class AuthShopViewModel @Inject constructor(
                         } else {
                             val selectedShop = shops.first()
                             repository.selectShop(selectedShop.id)
+                            
+                            val myUserId = _uiState.value.session?.userId
+                            val isOwner = selectedShop.ownerUserId == myUserId
+                            
                             _uiState.update {
                                 it.copy(
                                     needsSetup = false,
                                     shops = shops,
                                     currentShop = selectedShop,
+                                    currentUserRole = if (isOwner) "owner" else it.currentUserRole,
                                     hasResolvedShopState = true
                                 )
                             }
-                            fetchMembers(selectedShop.id)
+                            fetchMembers(selectedShop.id, selectedShop.ownerUserId)
                         }
                     },
                     onFailure = { t ->
@@ -98,15 +106,16 @@ class AuthShopViewModel @Inject constructor(
         }
     }
 
-    private fun fetchMembers(shopId: String) {
+    private fun fetchMembers(shopId: String, ownerUserId: String? = null) {
         viewModelScope.launch {
             repository.getShopMembers(shopId).onSuccess { members ->
                 val myUserId = _uiState.value.session?.userId
                 val member = members.find { it.userId == myUserId }
                 var myRole = member?.role
                 
-                // Fallback: If not in members list but I am the owner in shops table
-                if (myRole == null && _uiState.value.currentShop?.ownerUserId == myUserId) {
+                // Fallback: Use passed ownerUserId or current state
+                val shopOwnerId = ownerUserId ?: _uiState.value.currentShop?.ownerUserId
+                if (myRole == null && shopOwnerId == myUserId) {
                     myRole = "owner"
                 }
                 
@@ -160,6 +169,24 @@ class AuthShopViewModel @Inject constructor(
         _uiState.update { it.copy(email = value, message = null) }
     }
 
+    fun onFirstNameChange(value: String) {
+        _uiState.update { it.copy(firstName = value, message = null) }
+    }
+
+    fun onLastNameChange(value: String) {
+        _uiState.update { it.copy(lastName = value, message = null) }
+    }
+
+    fun nextSetupStep() {
+        if (_uiState.value.firstName.isNotBlank() && _uiState.value.lastName.isNotBlank()) {
+            _uiState.update { it.copy(setupStep = 1) }
+        }
+    }
+
+    fun previousSetupStep() {
+        _uiState.update { it.copy(setupStep = 0) }
+    }
+
     fun onPasswordChange(value: String) {
         _uiState.update { it.copy(password = value, message = null) }
     }
@@ -188,13 +215,14 @@ class AuthShopViewModel @Inject constructor(
         val state = uiState.value
         val email = state.email.trim()
         val password = state.password
+        val fullName = "${state.firstName} ${state.lastName}".trim().ifBlank { null }
         if (email.isEmpty() || password.isEmpty()) {
             _uiState.update { it.copy(message = "Email and password are required") }
             return
         }
         viewModelScope.launch {
             runWithLoading {
-                val result = repository.signUpWithEmail(email, password)
+                val result = repository.signUpWithEmail(email, password, fullName)
                 result.fold(
                     onSuccess = {
                         // Account created. If backend returned a session we'd be signed in; otherwise
@@ -229,13 +257,14 @@ class AuthShopViewModel @Inject constructor(
         val state = uiState.value
         val email = state.email.trim()
         val password = state.password
+        val fullName = "${state.firstName} ${state.lastName}".trim().ifBlank { null }
         if (email.isEmpty() || password.isEmpty()) {
             _uiState.update { it.copy(message = "Email and password are required") }
             return
         }
         viewModelScope.launch {
             runWithLoading {
-                val result = repository.signInWithEmail(email, password)
+                val result = repository.signInWithEmail(email, password, fullName)
                 result.fold(
                     onSuccess = { 
                         _uiState.update { state -> state.copy(message = "Signing in...") } 
@@ -247,14 +276,20 @@ class AuthShopViewModel @Inject constructor(
     }
 
     fun createShop() {
-        val name = uiState.value.shopName.trim()
+        val state = uiState.value
+        val name = state.shopName.trim()
+        val fullName = "${state.firstName} ${state.lastName}".trim()
         if (name.isEmpty()) {
             _uiState.update { it.copy(message = "Shop name is required") }
             return
         }
+        if (state.firstName.isBlank() || state.lastName.isBlank()) {
+            _uiState.update { it.copy(message = "First and Last name are required") }
+            return
+        }
         viewModelScope.launch {
             runWithLoading {
-                repository.createShop(name).fold(
+                repository.createShop(name, fullName).fold(
                     onSuccess = {
                         checkUserShops()
                     },
@@ -267,14 +302,20 @@ class AuthShopViewModel @Inject constructor(
     }
 
     fun joinExistingShop() {
-        val shopId = uiState.value.shopIdToJoin.trim()
+        val state = uiState.value
+        val shopId = state.shopIdToJoin.trim()
+        val fullName = "${state.firstName} ${state.lastName}".trim()
         if (shopId.isEmpty()) {
             _uiState.update { it.copy(message = "Shop ID is required") }
             return
         }
+        if (state.firstName.isBlank() || state.lastName.isBlank()) {
+            _uiState.update { it.copy(message = "First and Last name are required") }
+            return
+        }
         viewModelScope.launch {
             runWithLoading {
-                repository.joinShop(shopId).fold(
+                repository.joinShop(shopId, fullName).fold(
                     onSuccess = {
                         checkUserShops()
                         _uiState.update { it.copy(message = "Joined shop successfully!", showJoinShopOption = false, shopIdToJoin = "") }
@@ -327,6 +368,48 @@ class AuthShopViewModel @Inject constructor(
         }
     }
 
+    fun deleteCurrentShop() {
+        val state = uiState.value
+        val shopId = state.currentShop?.id ?: return
+        
+        viewModelScope.launch {
+            runWithLoading {
+                // We attempt the delete. Since you've fixed the Supabase trigger guard,
+                // this should now succeed. We call signOut regardless to ensure
+                // the user returns to the fresh start screen.
+                repository.deleteShop(shopId)
+                signOut()
+            }
+        }
+    }
+
+    fun clearMessage() {
+        _uiState.update { it.copy(message = null) }
+    }
+
+    // Clears all shop data (transactions, customers, audit logs, sync operations) but keeps the shop record
+    // and membership rows intact. This is used by the "Delete all data" action from the dashboard.
+    fun clearCurrentShopData() {
+        val state = uiState.value
+        val shopId = state.currentShop?.id ?: return
+
+        viewModelScope.launch {
+            runWithLoading {
+                repository.clearAllShopData(shopId).fold(
+                    onSuccess = {
+                        // Refresh dashboard data and members after clearing
+                        fetchMembers(shopId)
+                        fetchDashboardData(shopId)
+                        _uiState.update { it.copy(message = "Shop data cleared") }
+                    },
+                    onFailure = { t ->
+                        _uiState.update { it.copy(message = "Clear data failed: ${t.localizedMessage ?: t.message}") }
+                    }
+                )
+            }
+        }
+    }
+
     fun signOut() {
         viewModelScope.launch {
             repository.signOut()
@@ -339,7 +422,8 @@ class AuthShopViewModel @Inject constructor(
                     shops = emptyList(),
                     members = emptyList(),
                     currentUserRole = null,
-                    hasResolvedShopState = false
+                    hasResolvedShopState = false,
+                    setupStep = 0
                 )
             }
         }

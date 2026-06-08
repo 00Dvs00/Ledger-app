@@ -9,18 +9,19 @@ interface AuthShopRepository {
     val sessionFlow: Flow<AuthSession?>
     val selectedShopIdFlow: Flow<String?>
 
-    suspend fun signUpWithEmail(email: String, password: String): Result<AuthSession>
-    suspend fun signInWithEmail(email: String, password: String): Result<AuthSession>
+    suspend fun signUpWithEmail(email: String, password: String, displayName: String? = null): Result<AuthSession>
+    suspend fun signInWithEmail(email: String, password: String, displayName: String? = null): Result<AuthSession>
     suspend fun refreshSessionIfNeeded(): Result<AuthSession?>
     suspend fun signOut()
 
-    suspend fun createShop(shopName: String): Result<String>
+    suspend fun createShop(shopName: String, displayName: String? = null): Result<String>
     suspend fun getShops(): Result<List<com.example.ledgerapp.auth.model.Shop>>
     suspend fun getShopMembers(shopId: String): Result<List<com.example.ledgerapp.auth.model.ShopMember>>
     suspend fun selectShop(shopId: String)
-    suspend fun joinShop(shopId: String): Result<Unit>
+    suspend fun joinShop(shopId: String, displayName: String? = null): Result<Unit>
     suspend fun inviteMember(shopId: String, inviteeIdentifier: String): Result<Unit>
     suspend fun removeMember(shopId: String, memberUserId: String): Result<Unit>
+    suspend fun deleteShop(shopId: String): Result<Unit>
 
     // Customer operations
     suspend fun getCustomers(shopId: String): Result<List<Customer>>

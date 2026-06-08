@@ -1,11 +1,13 @@
 package com.example.ledgerapp.auth.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -13,6 +15,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AuthScreen(
     state: AuthShopUiState,
+    onFirstNameChange: (String) -> Unit,
+    onLastNameChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onToggleMode: () -> Unit,
@@ -40,12 +44,37 @@ fun AuthScreen(
             modifier = Modifier.padding(bottom = 32.dp)
         )
 
+        if (state.isSigningUp) {
+            OutlinedTextField(
+                value = state.firstName,
+                onValueChange = onFirstNameChange,
+                label = { Text("First Name") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = state.lastName,
+                onValueChange = onLastNameChange,
+                label = { Text("Last Name") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
         OutlinedTextField(
             value = state.email,
             onValueChange = onEmailChange,
             label = { Text("Email Address") },
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                autoCorrectEnabled = false
+            )
         )
         Spacer(modifier = Modifier.height(16.dp))
         OutlinedTextField(
@@ -54,7 +83,11 @@ fun AuthScreen(
             label = { Text("Password") },
             modifier = Modifier.fillMaxWidth(),
             visualTransformation = PasswordVisualTransformation(),
-            singleLine = true
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false
+            )
         )
         
         Spacer(modifier = Modifier.height(24.dp))
@@ -99,7 +132,8 @@ fun AuthScreen(
                 onValueChange = onShopIdToJoinChange,
                 label = { Text("Shop ID (optional)") },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false)
             )
 
             Spacer(modifier = Modifier.height(12.dp))

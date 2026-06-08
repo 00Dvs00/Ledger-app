@@ -1,9 +1,9 @@
 package com.example.ledgerapp.transaction.ui
 
-import com.example.ledgerapp.auth.model.Transaction
+import com.example.ledgerapp.domain.repository.TransactionWithCreator
 
 data class TransactionUiState(
-    val transactions: List<Transaction> = emptyList(),
+    val transactions: List<TransactionWithCreator> = emptyList(),
     val isLoading: Boolean = false,
     val showAddDialog: Boolean = false,
     val addType: String = "debt", // 'debt' or 'payment'

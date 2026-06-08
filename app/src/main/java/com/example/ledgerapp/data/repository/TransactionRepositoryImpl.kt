@@ -9,6 +9,7 @@ import com.example.ledgerapp.data.local.entity.SyncOperationEntity
 import com.example.ledgerapp.data.mapper.toDomain
 import com.example.ledgerapp.data.mapper.toEntity
 import com.example.ledgerapp.domain.repository.TransactionRepository
+import com.example.ledgerapp.domain.repository.TransactionWithCreator
 import com.example.ledgerapp.domain.repository.TransactionWithCustomer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,15 +38,21 @@ class TransactionRepositoryImpl @Inject constructor(
                 TransactionWithCustomer(
                     transaction = entity.transaction.toDomain(),
                     customerFirstName = entity.firstName,
-                    customerLastName = entity.lastName
+                    customerLastName = entity.lastName,
+                    creatorName = entity.creatorName
                 )
             }
         }
     }
 
-    override fun getTransactionsByCustomer(customerId: String): Flow<List<Transaction>> {
-        return transactionDao.getTransactionsByCustomer(customerId).map { entities ->
-            entities.map { it.toDomain() }
+    override fun getTransactionsByCustomer(customerId: String): Flow<List<TransactionWithCreator>> {
+        return transactionDao.getTransactionsWithCreatorByCustomer(customerId).map { entities ->
+            entities.map { entity ->
+                TransactionWithCreator(
+                    transaction = entity.transaction.toDomain(),
+                    creatorName = entity.creatorName
+                )
+            }
         }
     }
 

@@ -29,6 +29,7 @@ class AuthSessionStore @Inject constructor(
         val refreshToken = stringPreferencesKey("refresh_token")
         val userId = stringPreferencesKey("user_id")
         val email = stringPreferencesKey("email")
+        val displayName = stringPreferencesKey("display_name")
         val expiresAt = longPreferencesKey("expires_at")
         val selectedShopId = stringPreferencesKey("selected_shop_id")
     }
@@ -47,6 +48,7 @@ class AuthSessionStore @Inject constructor(
                 refreshToken = refreshToken,
                 userId = userId,
                 email = prefs[Keys.email],
+                displayName = prefs[Keys.displayName],
                 expiresAtEpochSeconds = expiresAt
             )
         }
@@ -54,8 +56,14 @@ class AuthSessionStore @Inject constructor(
     val selectedShopIdFlow: Flow<String?> = context.authDataStore.data
         .map { it[Keys.selectedShopId] }
 
-    suspend fun saveSelectedShopId(shopId: String) {
-        context.authDataStore.edit { it[Keys.selectedShopId] = shopId }
+    suspend fun saveSelectedShopId(shopId: String?) {
+        context.authDataStore.edit { prefs ->
+            if (shopId != null) {
+                prefs[Keys.selectedShopId] = shopId
+            } else {
+                prefs.remove(Keys.selectedShopId)
+            }
+        }
     }
 
     suspend fun save(session: AuthSession) {
@@ -64,6 +72,7 @@ class AuthSessionStore @Inject constructor(
             prefs[Keys.refreshToken] = session.refreshToken
             prefs[Keys.userId] = session.userId
             session.email?.let { prefs[Keys.email] = it } ?: prefs.remove(Keys.email)
+            session.displayName?.let { prefs[Keys.displayName] = it } ?: prefs.remove(Keys.displayName)
             prefs[Keys.expiresAt] = session.expiresAtEpochSeconds
         }
     }

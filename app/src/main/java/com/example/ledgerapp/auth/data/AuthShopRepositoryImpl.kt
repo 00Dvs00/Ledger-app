@@ -6,6 +6,13 @@ import com.example.ledgerapp.auth.model.AuthSession
 import com.example.ledgerapp.auth.model.Shop
 import com.example.ledgerapp.auth.model.Customer
 import com.example.ledgerapp.auth.model.Transaction
+import com.example.ledgerapp.data.local.dao.ShopDao
+import com.example.ledgerapp.data.local.dao.CustomerDao
+import com.example.ledgerapp.data.local.dao.TransactionDao
+import com.example.ledgerapp.data.local.dao.SyncDao
+import com.example.ledgerapp.data.local.dao.AuditLogDao
+import com.example.ledgerapp.data.local.entity.ShopMemberEntity
+import com.example.ledgerapp.data.local.entity.ShopEntity
 import com.example.ledgerapp.di.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -20,25 +27,32 @@ import javax.inject.Singleton
 class AuthShopRepositoryImpl @Inject constructor(
     private val restApi: SupabaseRestApi,
     private val sessionStore: AuthSessionStore,
+    private val shopDao: ShopDao,
+    private val customerDao: CustomerDao,
+    private val transactionDao: TransactionDao,
+    private val syncDao: SyncDao,
+    private val auditLogDao: AuditLogDao,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : AuthShopRepository {
 
     override val sessionFlow: Flow<AuthSession?> = sessionStore.sessionFlow
     override val selectedShopIdFlow: Flow<String?> = sessionStore.selectedShopIdFlow
 
-    override suspend fun signUpWithEmail(email: String, password: String): Result<AuthSession> = withContext(ioDispatcher) {
+    override suspend fun signUpWithEmail(email: String, password: String, displayName: String?): Result<AuthSession> = withContext(ioDispatcher) {
         runCatching {
-            val session = restApi.signUpWithEmail(email, password)
-            sessionStore.save(session)
-            session
+            val session = restApi.signUpWithEmail(email, password, displayName)
+            val resolvedSession = session.copy(displayName = session.displayName ?: displayName?.takeIf { it.isNotBlank() })
+            sessionStore.save(resolvedSession)
+            resolvedSession
         }
     }
 
-    override suspend fun signInWithEmail(email: String, password: String): Result<AuthSession> = withContext(ioDispatcher) {
+    override suspend fun signInWithEmail(email: String, password: String, displayName: String?): Result<AuthSession> = withContext(ioDispatcher) {
         runCatching {
-            val session = restApi.signInWithEmail(email, password)
-            sessionStore.save(session)
-            session
+            val session = restApi.signInWithEmail(email, password, displayName)
+            val resolvedSession = session.copy(displayName = session.displayName ?: displayName?.takeIf { it.isNotBlank() })
+            sessionStore.save(resolvedSession)
+            resolvedSession
         }
     }
 
@@ -59,14 +73,30 @@ class AuthShopRepositoryImpl @Inject constructor(
         sessionStore.clear()
     }
 
-    override suspend fun createShop(shopName: String): Result<String> = withContext(ioDispatcher) {
+    override suspend fun createShop(shopName: String, displayName: String?): Result<String> = withContext(ioDispatcher) {
         runCatching {
             val session = requireSession()
+            val finalDisplayName = displayName?.takeIf { it.isNotBlank() } ?: session.displayName
+            
             val shopId = restApi.createShop(
                 accessToken = session.accessToken,
                 ownerUserId = session.userId,
-                shopName = shopName
+                shopName = shopName,
+                displayName = finalDisplayName
             )
+
+            // Save shop locally
+            shopDao.insertShop(
+                ShopEntity(
+                    id = shopId,
+                    name = shopName,
+                    ownerUserId = session.userId,
+                    status = "active",
+                    createdAt = System.currentTimeMillis().toString(),
+                    updatedAt = System.currentTimeMillis().toString()
+                )
+            )
+
             sessionStore.saveSelectedShopId(shopId)
             shopId
         }
@@ -76,13 +106,14 @@ class AuthShopRepositoryImpl @Inject constructor(
         sessionStore.saveSelectedShopId(shopId)
     }
 
-    override suspend fun joinShop(shopId: String): Result<Unit> = withContext(ioDispatcher) {
+    override suspend fun joinShop(shopId: String, displayName: String?): Result<Unit> = withContext(ioDispatcher) {
         runCatching {
             val session = requireSession()
             restApi.joinShop(
                 accessToken = session.accessToken,
                 userId = session.userId,
-                shopId = shopId
+                shopId = shopId,
+                displayName = displayName?.takeIf { it.isNotBlank() } ?: session.displayName
             )
             sessionStore.saveSelectedShopId(shopId)
         }
@@ -92,7 +123,7 @@ class AuthShopRepositoryImpl @Inject constructor(
         runCatching {
             val session = requireSession()
             val shopsJson = restApi.getShops(session.accessToken)
-            shopsJson.map { json ->
+            val shops = shopsJson.map { json ->
                 Shop(
                     id = json["id"]?.jsonPrimitive?.contentOrNull 
                         ?: json["shop_id"]?.jsonPrimitive?.contentOrNull 
@@ -103,6 +134,22 @@ class AuthShopRepositoryImpl @Inject constructor(
                         ?: json["owner_user_id"]?.jsonPrimitive?.contentOrNull
                 )
             }
+
+            // Save shops locally
+            shops.forEach { shop ->
+                shopDao.insertShop(
+                    ShopEntity(
+                        id = shop.id,
+                        name = shop.name,
+                        ownerUserId = shop.ownerUserId,
+                        status = "active",
+                        createdAt = System.currentTimeMillis().toString(),
+                        updatedAt = System.currentTimeMillis().toString()
+                    )
+                )
+            }
+
+            shops
         }
     }
 
@@ -110,19 +157,48 @@ class AuthShopRepositoryImpl @Inject constructor(
         runCatching {
             val session = requireSession()
             val membersJson = restApi.getShopMembers(session.accessToken, shopId)
-            membersJson.map { json ->
+            val members = membersJson.map { json ->
+                val firstName = json["first_name"]?.jsonPrimitive?.contentOrNull
+                val lastName = json["last_name"]?.jsonPrimitive?.contentOrNull
+                val combinedName = listOfNotNull(firstName, lastName)
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+
                 com.example.ledgerapp.auth.model.ShopMember(
                     id = json["id"]?.jsonPrimitive?.contentOrNull ?: "",
                     shopId = json["shop_id"]?.jsonPrimitive?.contentOrNull ?: "",
                     userId = json["user_id"]?.jsonPrimitive?.contentOrNull ?: "",
                     role = json["role"]?.jsonPrimitive?.contentOrNull ?: "member",
                     email = json["email"]?.jsonPrimitive?.contentOrNull,
+                    displayName = json["display_name"]?.jsonPrimitive?.contentOrNull
+                        ?: json["full_name"]?.jsonPrimitive?.contentOrNull
+                        ?: json["name"]?.jsonPrimitive?.contentOrNull
+                        ?: combinedName.ifBlank { null },
                     membershipStatus = json["membership_status"]?.jsonPrimitive?.contentOrNull ?: "active",
                     addedBy = json["added_by"]?.jsonPrimitive?.contentOrNull,
                     joinedAt = json["joined_at"]?.jsonPrimitive?.contentOrNull,
                     removedAt = json["removed_at"]?.jsonPrimitive?.contentOrNull
                 )
             }
+
+            // Sync with local DB
+            shopDao.insertShopMembers(members.map { m ->
+                ShopMemberEntity(
+                    id = m.id,
+                    shopId = m.shopId,
+                    userId = m.userId,
+                    email = m.email,
+                    role = m.role,
+                    displayName = m.displayName,
+                    membershipStatus = m.membershipStatus,
+                    addedBy = m.addedBy,
+                    joinedAt = m.joinedAt ?: System.currentTimeMillis().toString(),
+                    removedAt = m.removedAt
+                )
+            })
+
+            members
         }
     }
 
@@ -147,6 +223,14 @@ class AuthShopRepositoryImpl @Inject constructor(
                 shopId = shopId,
                 memberUserId = memberUserId
             )
+        }
+    }
+
+    override suspend fun deleteShop(shopId: String): Result<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            val session = requireSession()
+            restApi.deleteShop(session.accessToken, shopId)
+            sessionStore.saveSelectedShopId(null)
         }
     }
 
@@ -296,6 +380,12 @@ class AuthShopRepositoryImpl @Inject constructor(
             val session = requireSession()
             Log.w("AuthShopRepositoryImpl", "CLEARING ALL DATA FOR SHOP: $shopId")
             restApi.clearShopData(session.accessToken, shopId)
+            // Also clear local database tables so UI reflects the change immediately
+            // Transactions must be deleted before customers due to FK relations in queries
+            transactionDao.deleteTransactionsByShop(shopId)
+            customerDao.deleteCustomersByShop(shopId)
+            auditLogDao.deleteAuditLogsByShop(shopId)
+            syncDao.deleteOperationsByShop(shopId)
         }
     }
 

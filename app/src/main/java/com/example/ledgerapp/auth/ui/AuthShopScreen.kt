@@ -20,13 +20,14 @@ fun AuthShopRoute(
         state.session == null -> {
             AuthScreen(
                 state = state,
+                onFirstNameChange = viewModel::onFirstNameChange,
+                onLastNameChange = viewModel::onLastNameChange,
                 onEmailChange = viewModel::onEmailChange,
                 onPasswordChange = viewModel::onPasswordChange,
                 onToggleMode = viewModel::toggleSignUpMode,
                 onAction = {
                     if (state.isSigningUp) viewModel.signUpWithEmail() else viewModel.signInWithEmail()
-                }
-                ,
+                },
                 onShopIdToJoinChange = viewModel::onShopIdToJoinChange,
                 onClearPostSignUpOptions = viewModel::clearPostSignUpOptions
             )
@@ -42,6 +43,10 @@ fun AuthShopRoute(
         state.needsSetup || state.currentShop == null -> {
             SetupScreen(
                 state = state,
+                onFirstNameChange = viewModel::onFirstNameChange,
+                onLastNameChange = viewModel::onLastNameChange,
+                onNextStep = viewModel::nextSetupStep,
+                onBackStep = viewModel::previousSetupStep,
                 onShopNameChange = viewModel::onShopNameChange,
                 onCreateShop = viewModel::createShop,
                 onSignOut = viewModel::signOut,
@@ -56,7 +61,9 @@ fun AuthShopRoute(
                 onInviteeEmailChange = viewModel::onInviteeIdentifierChange,
                 onSignOut = viewModel::signOut,
                 onRefresh = viewModel::refreshDashboard,
-                onTabChange = viewModel::onTabChange
+                onTabChange = viewModel::onTabChange,
+                onDeleteShop = viewModel::deleteCurrentShop,
+                onClearMessage = viewModel::clearMessage
             )
         }
     }

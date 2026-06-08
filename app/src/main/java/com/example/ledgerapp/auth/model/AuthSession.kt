@@ -8,5 +8,6 @@ data class AuthSession(
     val refreshToken: String,
     val userId: String,
     val email: String? = null,
+    val displayName: String? = null,
     val expiresAtEpochSeconds: Long
 )

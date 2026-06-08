@@ -26,10 +26,13 @@ class SupabaseRestApi @Inject constructor(
 ) {
     private val tag = "SupabaseRestApi"
 
-    fun signUpWithEmail(email: String, password: String): AuthSession {
+    fun signUpWithEmail(email: String, password: String, displayName: String? = null): AuthSession {
         val body = buildJsonObject {
             put("email", JsonPrimitive(email.trim()))
             put("password", JsonPrimitive(password))
+            displayName?.takeIf { it.isNotBlank() }?.let { name ->
+                put("data", buildJsonObject { put("full_name", JsonPrimitive(name.trim())) })
+            }
         }
         val response = request("POST", "/auth/v1/signup", null, body)
         val respObj = response as? JsonObject ?: error("Unexpected auth payload")
@@ -46,10 +49,13 @@ class SupabaseRestApi @Inject constructor(
         }
     }
 
-    fun signInWithEmail(email: String, password: String): AuthSession {
+    fun signInWithEmail(email: String, password: String, displayName: String? = null): AuthSession {
         val body = buildJsonObject {
             put("email", JsonPrimitive(email.trim()))
             put("password", JsonPrimitive(password))
+            displayName?.takeIf { it.isNotBlank() }?.let { name ->
+                put("data", buildJsonObject { put("full_name", JsonPrimitive(name.trim())) })
+            }
         }
         val response = request("POST", "/auth/v1/token?grant_type=password", null, body)
         return (response as? JsonObject ?: error("Unexpected auth payload")).toAuthSession()
@@ -63,7 +69,7 @@ class SupabaseRestApi @Inject constructor(
         return (response as? JsonObject ?: error("Unexpected auth payload")).toAuthSession()
     }
 
-    fun createShop(accessToken: String, ownerUserId: String, shopName: String): String {
+    fun createShop(accessToken: String, ownerUserId: String, shopName: String, displayName: String? = null): String {
         val body = buildJsonObject {
             put("name", JsonPrimitive(shopName))
             put("owner_user_id", JsonPrimitive(ownerUserId))
@@ -83,23 +89,15 @@ class SupabaseRestApi @Inject constructor(
             ?: shopObject["shop_id"]?.jsonPrimitive?.contentOrNull 
             ?: error("Missing shop id in response: $shopObject")
 
-        // Add owner to shop_members
-        val memberBody = buildJsonObject {
-            put("shop_id", JsonPrimitive(shopId))
-            put("user_id", JsonPrimitive(ownerUserId))
-            put("role", JsonPrimitive("owner"))
-            put("membership_status", JsonPrimitive("active"))
-        }
-        try {
-            request(
-                method = "POST",
-                path = "/rest/v1/shop_members",
-                bearerToken = accessToken,
-                body = memberBody
-            )
-        } catch (e: Exception) {
-            Log.e(tag, "Failed to add owner to shop_members: ${e.message}")
-        }
+        // Keep the owner visible as an active member row as well, since downstream
+        // RLS policies for customer/transaction tables are membership-based.
+        upsertShopMember(
+            accessToken = accessToken,
+            shopId = shopId,
+            userId = ownerUserId,
+            role = "owner",
+            displayName = displayName
+        )
 
         return shopId
     }
@@ -144,18 +142,20 @@ class SupabaseRestApi @Inject constructor(
         )
     }
 
-    fun joinShop(accessToken: String, userId: String, shopId: String) {
+    fun joinShop(accessToken: String, userId: String, shopId: String, displayName: String? = null) {
         val body = buildJsonObject {
             put("shop_id", JsonPrimitive(shopId))
             put("user_id", JsonPrimitive(userId))
             put("role", JsonPrimitive("member"))
             put("membership_status", JsonPrimitive("active"))
+            normalizedDisplayName(displayName)?.let { put("display_name", JsonPrimitive(it)) }
         }
         request(
             method = "POST",
             path = "/rest/v1/shop_members",
             bearerToken = accessToken,
-            body = body
+            body = body,
+            additionalHeaders = mapOf("Prefer" to "return=representation")
         )
     }
 
@@ -166,6 +166,71 @@ class SupabaseRestApi @Inject constructor(
             bearerToken = accessToken,
             body = null
         )
+    }
+
+    fun deleteShop(accessToken: String, shopId: String) {
+        // Since the database ON DELETE CASCADE and trigger guard are now in place,
+        // we can simply delete the shop. The DB will handle the members and logs.
+        request(
+            method = "DELETE",
+            path = "/rest/v1/shops?id=eq.$shopId",
+            bearerToken = accessToken,
+            body = null
+        )
+    }
+
+    private fun upsertShopMember(
+        accessToken: String,
+        shopId: String,
+        userId: String,
+        role: String,
+        displayName: String?
+    ) {
+        val name = normalizedDisplayName(displayName)
+        Log.d(tag, "Upserting member: shop=$shopId, user=$userId, role=$role, name=$name")
+        
+        val body = buildJsonObject {
+            put("shop_id", JsonPrimitive(shopId))
+            put("user_id", JsonPrimitive(userId))
+            put("role", JsonPrimitive(role))
+            put("membership_status", JsonPrimitive("active"))
+            if (name != null) {
+                put("display_name", JsonPrimitive(name))
+            }
+        }
+
+        // Try upserting. If the table doesn't have a unique constraint for on_conflict, 
+        // this might fail on some Supabase configs. We'll fall back to simple POST if needed.
+        try {
+            request(
+                method = "POST",
+                path = "/rest/v1/shop_members",
+                bearerToken = accessToken,
+                body = body,
+                additionalHeaders = mapOf(
+                    "Prefer" to "resolution=merge-duplicates,return=representation"
+                )
+            )
+            Log.i(tag, "Member upsert successful")
+        } catch (e: Exception) {
+            Log.e(tag, "Upsert failed, trying simple insert: ${e.message}")
+            try {
+                request(
+                    method = "POST",
+                    path = "/rest/v1/shop_members",
+                    bearerToken = accessToken,
+                    body = body
+                )
+            } catch (e2: Exception) {
+                Log.e(tag, "Critical failure adding member: ${e2.message}")
+                throw e2
+            }
+        }
+    }
+
+    private fun normalizedDisplayName(displayName: String?): String? {
+        val name = displayName?.trim().orEmpty()
+        return name.takeIf { it.isNotBlank() }
     }
 
     // ========== CUSTOMER ENDPOINTS ==========
@@ -333,57 +398,41 @@ class SupabaseRestApi @Inject constructor(
     // ========== DATA CLEARING ENDPOINTS ==========
     fun clearShopData(accessToken: String, shopId: String) {
         Log.w(tag, "Clearing all data for shop: $shopId")
-        try {
-            // Delete transactions first (since they reference customers)
-            request(
-                method = "DELETE",
-                path = "/rest/v1/transactions?shop_id=eq.$shopId",
-                bearerToken = accessToken,
-                body = null
-            )
-            Log.i(tag, "Deleted all transactions for shop $shopId")
-        } catch (e: Exception) {
-            Log.e(tag, "Failed to delete transactions: ${e.message}")
-        }
+        // Delete transactions first (since they reference customers)
+        request(
+            method = "DELETE",
+            path = "/rest/v1/transactions?shop_id=eq.$shopId",
+            bearerToken = accessToken,
+            body = null
+        )
+        Log.i(tag, "Deleted all transactions for shop $shopId")
 
-        try {
-            // Delete customers
-            request(
-                method = "DELETE",
-                path = "/rest/v1/customers?shop_id=eq.$shopId",
-                bearerToken = accessToken,
-                body = null
-            )
-            Log.i(tag, "Deleted all customers for shop $shopId")
-        } catch (e: Exception) {
-            Log.e(tag, "Failed to delete customers: ${e.message}")
-        }
+        // Delete customers
+        request(
+            method = "DELETE",
+            path = "/rest/v1/customers?shop_id=eq.$shopId",
+            bearerToken = accessToken,
+            body = null
+        )
+        Log.i(tag, "Deleted all customers for shop $shopId")
 
-        try {
-            // Delete audit logs
-            request(
-                method = "DELETE",
-                path = "/rest/v1/audit_logs?shop_id=eq.$shopId",
-                bearerToken = accessToken,
-                body = null
-            )
-            Log.i(tag, "Deleted all audit logs for shop $shopId")
-        } catch (e: Exception) {
-            Log.e(tag, "Failed to delete audit logs: ${e.message}")
-        }
+        // Delete audit logs
+        request(
+            method = "DELETE",
+            path = "/rest/v1/audit_logs?shop_id=eq.$shopId",
+            bearerToken = accessToken,
+            body = null
+        )
+        Log.i(tag, "Deleted all audit logs for shop $shopId")
 
-        try {
-            // Delete sync operations
-            request(
-                method = "DELETE",
-                path = "/rest/v1/sync_operations?shop_id=eq.$shopId",
-                bearerToken = accessToken,
-                body = null
-            )
-            Log.i(tag, "Deleted all sync operations for shop $shopId")
-        } catch (e: Exception) {
-            Log.e(tag, "Failed to delete sync operations: ${e.message}")
-        }
+        // Delete sync operations
+        request(
+            method = "DELETE",
+            path = "/rest/v1/sync_operations?shop_id=eq.$shopId",
+            bearerToken = accessToken,
+            body = null
+        )
+        Log.i(tag, "Deleted all sync operations for shop $shopId")
 
         Log.i(tag, "Data clearing completed for shop $shopId")
     }
@@ -439,6 +488,7 @@ class SupabaseRestApi @Inject constructor(
         val userObject = this["user"]?.jsonObject ?: JsonObject(emptyMap())
         val userId = userObject["id"]?.jsonPrimitive?.contentOrNull ?: error("Missing user id")
         val email = userObject["email"]?.jsonPrimitive?.contentOrNull
+        val displayName = extractDisplayName(userObject, email)
         val expiresAt = (System.currentTimeMillis() / 1000L) + expiresIn
 
         return AuthSession(
@@ -446,7 +496,43 @@ class SupabaseRestApi @Inject constructor(
             refreshToken = refreshToken,
             userId = userId,
             email = email,
+            displayName = displayName,
             expiresAtEpochSeconds = expiresAt
         )
+    }
+
+    private fun extractDisplayName(userObject: JsonObject, email: String?): String? {
+        val metadata = userObject["user_metadata"]?.jsonObject
+        val candidates = listOfNotNull(
+            metadata?.get("full_name")?.jsonPrimitive?.contentOrNull,
+            metadata?.get("name")?.jsonPrimitive?.contentOrNull,
+            metadata?.get("first_name")?.jsonPrimitive?.contentOrNull?.let { first ->
+                val last = metadata.get("last_name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                listOf(first, last).filter { it.isNotBlank() }.joinToString(" ").trim()
+            },
+            userObject["full_name"]?.jsonPrimitive?.contentOrNull,
+            userObject["name"]?.jsonPrimitive?.contentOrNull,
+            metadata?.get("display_name")?.jsonPrimitive?.contentOrNull,
+            metadata?.get("username")?.jsonPrimitive?.contentOrNull
+        )
+
+        return candidates.firstOrNull { it.isNotBlank() }?.trim()
+            ?: email?.let { prettifyIdentifier(it) }
+    }
+
+    private fun prettifyIdentifier(value: String): String {
+        val localPart = value.substringBefore('@').trim()
+        if (localPart.isBlank()) return value.trim()
+
+        val words = localPart
+            .replace(Regex("[._-]+"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+
+        if (words.isEmpty()) return value.trim()
+
+        return words.joinToString(" ") { word ->
+            word.lowercase().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
     }
 }

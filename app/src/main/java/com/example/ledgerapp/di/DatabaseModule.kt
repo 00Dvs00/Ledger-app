@@ -6,6 +6,7 @@ import com.example.ledgerapp.data.local.LedgerDatabase
 import com.example.ledgerapp.data.local.dao.CustomerDao
 import com.example.ledgerapp.data.local.dao.ShopDao
 import com.example.ledgerapp.data.local.dao.SyncDao
+import com.example.ledgerapp.data.local.dao.AuditLogDao
 import com.example.ledgerapp.data.local.dao.TransactionDao
 import dagger.Module
 import dagger.Provides
@@ -40,4 +41,7 @@ object DatabaseModule {
 
     @Provides
     fun provideSyncDao(database: LedgerDatabase): SyncDao = database.syncDao()
+
+    @Provides
+    fun provideAuditLogDao(database: LedgerDatabase): AuditLogDao = database.auditLogDao()
 }

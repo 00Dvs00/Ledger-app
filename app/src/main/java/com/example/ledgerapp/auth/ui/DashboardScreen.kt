@@ -15,21 +15,27 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.runtime.getValue
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ledgerapp.customer.ui.CustomerViewModel
-import com.example.ledgerapp.customer.ui.CustomerUiState
-import com.example.ledgerapp.transaction.ui.TransactionViewModel
-import com.example.ledgerapp.transaction.ui.TransactionUiState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ledgerapp.customer.ui.CustomerViewModel
+import com.example.ledgerapp.customer.ui.CustomerUiState
+import com.example.ledgerapp.transaction.ui.TransactionViewModel
+import com.example.ledgerapp.transaction.ui.TransactionUiState
+import com.example.ledgerapp.domain.repository.TransactionWithCustomer
+import com.example.ledgerapp.domain.repository.TransactionWithCreator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,13 +45,38 @@ fun DashboardScreen(
     onSignOut: () -> Unit,
     onRefresh: () -> Unit,
     onTabChange: (Int) -> Unit,
+    onDeleteShop: () -> Unit = {},
+    onClearMessage: () -> Unit = {},
     customerViewModel: CustomerViewModel = hiltViewModel(),
     transactionViewModel: TransactionViewModel = hiltViewModel()
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val customerState by customerViewModel.uiState.collectAsStateWithLifecycle()
     val transactionState by transactionViewModel.uiState.collectAsStateWithLifecycle()
+    val creatorNameByUserId = remember(state.members) {
+        state.members.associate { member ->
+            val name = member.displayName?.trim()
+            member.userId to (
+                if (!name.isNullOrBlank() && !name.contains("@") && !isLikelyUuid(name)) {
+                    name
+                } else {
+                    prettyPersonName(member.email) ?: member.email ?: member.userId
+                }
+            )
+        }
+    }
+    val currentUserLabel = remember(state.firstName, state.lastName, state.session?.email) {
+        val manualName = "${state.firstName} ${state.lastName}".trim()
+        if (manualName.isNotBlank()) {
+            manualName
+        } else {
+            prettyPersonName(state.session?.email) ?: state.session?.email ?: "You"
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -104,10 +135,17 @@ fun DashboardScreen(
             }
         }
     ) { padding ->
+        // Show transient messages from ViewModel as snackbars
+        val message = state.message
+        androidx.compose.runtime.LaunchedEffect(message) {
+            if (!message.isNullOrBlank()) {
+                snackbarHostState.showSnackbar(message)
+                onClearMessage()
+            }
+        }
         if (state.currentTab == 1 && customerState.selectedCustomer != null) {
             val selectedCustomer = customerState.selectedCustomer!!
             
-            // Effect to load transactions when a customer is selected
             androidx.compose.runtime.LaunchedEffect(selectedCustomer.id) {
                 transactionViewModel.loadTransactions(selectedCustomer.id)
             }
@@ -115,6 +153,9 @@ fun DashboardScreen(
             CustomerProfileContent(
                 customer = selectedCustomer,
                 state = transactionState,
+                creatorNameByUserId = creatorNameByUserId,
+                currentUserId = state.session?.userId,
+                currentUserLabel = currentUserLabel,
                 padding = padding,
                 onBack = { customerViewModel.selectCustomer(null) },
                 onArchive = customerViewModel::archiveCustomer,
@@ -141,7 +182,15 @@ fun DashboardScreen(
                     onQueryChange = customerViewModel::onSearchQueryChange,
                     onCustomerClick = customerViewModel::selectCustomer
                 )
-                2 -> ShopTabContent(state, padding, onInviteeEmailChange)
+                2 -> ShopTabContent(
+                    state = state,
+                    padding = padding,
+                    onInviteeEmailChange = onInviteeEmailChange,
+                    onDeleteShop = onDeleteShop,
+                    creatorNameByUserId = creatorNameByUserId,
+                    currentUserId = state.session?.userId,
+                    currentUserLabel = currentUserLabel
+                )
             }
         }
 
@@ -162,19 +211,22 @@ fun DashboardScreen(
                             value = customerState.firstName,
                             onValueChange = customerViewModel::onFirstNameChange,
                             label = { Text("First Name *") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
                         )
                         OutlinedTextField(
                             value = customerState.lastName,
                             onValueChange = customerViewModel::onLastNameChange,
                             label = { Text("Last Name *") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
                         )
                         OutlinedTextField(
                             value = customerState.reference,
                             onValueChange = customerViewModel::onReferenceChange,
                             label = { Text("Reference / Phone (Optional)") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
                         )
                         OutlinedTextField(
                             value = customerState.initialAmount,
@@ -182,7 +234,8 @@ fun DashboardScreen(
                             label = { Text("Initial Debt Amount (Optional)") },
                             modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                                autoCorrectEnabled = false
                             ),
                             singleLine = true
                         )
@@ -212,6 +265,27 @@ fun DashboardScreen(
 
 @Composable
 fun HomeContent(state: AuthShopUiState, padding: PaddingValues) {
+    val creatorNameByUserId = remember(state.members) {
+        state.members.associate { member ->
+            val name = member.displayName?.trim()
+            member.userId to (
+                if (!name.isNullOrBlank() && !name.contains("@") && !isLikelyUuid(name)) {
+                    name
+                } else {
+                    prettyPersonName(member.email) ?: member.email ?: member.userId
+                }
+            )
+        }
+    }
+    val currentUserLabel = remember(state.firstName, state.lastName, state.session?.email) {
+        val manualName = "${state.firstName} ${state.lastName}".trim()
+        if (manualName.isNotBlank()) {
+            manualName
+        } else {
+            prettyPersonName(state.session?.email) ?: state.session?.email ?: "You"
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -249,7 +323,12 @@ fun HomeContent(state: AuthShopUiState, padding: PaddingValues) {
             }
         } else {
             items(state.recentTransactions) { item ->
-                RecentTransactionItem(item = item)
+                RecentTransactionItem(
+                    item = item,
+                    creatorNameByUserId = creatorNameByUserId,
+                    currentUserId = state.session?.userId,
+                    currentUserLabel = currentUserLabel
+                )
             }
         }
     }
@@ -308,6 +387,9 @@ fun CustomersContent(
 fun CustomerProfileContent(
     customer: com.example.ledgerapp.auth.model.Customer,
     state: TransactionUiState,
+    creatorNameByUserId: Map<String, String>,
+    currentUserId: String?,
+    currentUserLabel: String,
     padding: PaddingValues,
     onBack: () -> Unit,
     onArchive: () -> Unit,
@@ -361,7 +443,6 @@ fun CustomerProfileContent(
             }
         }
 
-        // Quick Actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -397,9 +478,13 @@ fun CustomerProfileContent(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(state.transactions) { transaction ->
-                    TransactionItem(transaction = transaction)
-                    // In Module 5.11 we could add long-press to void
+                items(state.transactions) { item ->
+                    TransactionItem(
+                        item = item,
+                        creatorNameByUserId = creatorNameByUserId,
+                        currentUserId = currentUserId,
+                        currentUserLabel = currentUserLabel
+                    )
                 }
             }
         }
@@ -425,7 +510,8 @@ fun AddTransactionDialog(
                     label = { Text("Amount (₹) *") },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                        autoCorrectEnabled = false
                     ),
                     singleLine = true
                 )
@@ -433,7 +519,8 @@ fun AddTransactionDialog(
                     value = state.note,
                     onValueChange = onNoteChange,
                     label = { Text("Note / Description (Optional)") },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
                 )
                 if (state.errorMessage != null) {
                     Text(
@@ -486,9 +573,15 @@ fun CustomerItem(customer: com.example.ledgerapp.auth.model.Customer, balance: D
 fun ShopTabContent(
     state: AuthShopUiState, 
     padding: PaddingValues,
-    onInviteeEmailChange: (String) -> Unit
+    onInviteeEmailChange: (String) -> Unit,
+    onDeleteShop: () -> Unit = {},
+    creatorNameByUserId: Map<String, String> = emptyMap(),
+    currentUserId: String? = null,
+    currentUserLabel: String = "You"
 ) {
     val context = LocalContext.current
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -555,7 +648,12 @@ fun ShopTabContent(
                     Text("Recent Transactions", style = MaterialTheme.typography.titleMedium)
                 }
                 items(state.recentTransactions) { item ->
-                    RecentTransactionItem(item = item)
+                    RecentTransactionItem(
+                        item = item,
+                        creatorNameByUserId = creatorNameByUserId,
+                        currentUserId = currentUserId,
+                        currentUserLabel = currentUserLabel
+                    )
                 }
             }
 
@@ -618,6 +716,17 @@ fun ShopTabContent(
                         }
                     }
                 }
+
+                item {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Delete all data and members")
+                    }
+                }
             }
         }
         
@@ -629,6 +738,30 @@ fun ShopTabContent(
                 MemberItem(member = member)
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete all data and members?") },
+            text = { Text("This will permanently delete the shop, all its members, customers, and transactions. You will be logged out. This action cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteShop()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete and Logout")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
@@ -682,7 +815,12 @@ fun StatCard(label: String, value: String, containerColor: androidx.compose.ui.g
 }
 
 @Composable
-fun RecentTransactionItem(item: com.example.ledgerapp.domain.repository.TransactionWithCustomer) {
+fun RecentTransactionItem(
+    item: TransactionWithCustomer,
+    creatorNameByUserId: Map<String, String>,
+    currentUserId: String?,
+    currentUserLabel: String
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.small,
@@ -698,7 +836,7 @@ fun RecentTransactionItem(item: com.example.ledgerapp.domain.repository.Transact
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${formatDateTime(item.transaction.createdAt)} • By ${item.transaction.createdBy.take(8)}",
+                    text = "${formatDateTime(item.transaction.createdAt)} • By ${resolveCreatorLabel(item.transaction.createdBy, item.creatorName, creatorNameByUserId, currentUserId, currentUserLabel)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -714,30 +852,35 @@ fun RecentTransactionItem(item: com.example.ledgerapp.domain.repository.Transact
 }
 
 @Composable
-fun TransactionItem(transaction: com.example.ledgerapp.auth.model.Transaction) {
+fun TransactionItem(
+    item: TransactionWithCreator,
+    creatorNameByUserId: Map<String, String>,
+    currentUserId: String?,
+    currentUserLabel: String
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            val color = if (transaction.type == "debt") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-            val prefix = if (transaction.type == "debt") "+" else "-"
+            val color = if (item.transaction.type == "debt") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            val prefix = if (item.transaction.type == "debt") "+" else "-"
             
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = transaction.note ?: (if (transaction.type == "debt") "Debt" else "Payment"),
+                    text = item.transaction.note ?: (if (item.transaction.type == "debt") "Debt" else "Payment"),
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "${formatDateTime(transaction.createdAt)} • By ${transaction.createdBy.take(8)}",
+                    text = "${formatDateTime(item.transaction.createdAt)} • By ${resolveCreatorLabel(item.transaction.createdBy, item.creatorName, creatorNameByUserId, currentUserId, currentUserLabel)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             Text(
-                text = "$prefix ₹${transaction.amount}",
+                text = "$prefix ₹${item.transaction.amount}",
                 color = color,
                 fontWeight = FontWeight.Bold
             )
@@ -746,15 +889,73 @@ fun TransactionItem(transaction: com.example.ledgerapp.auth.model.Transaction) {
 }
 
 private fun formatDateTime(timestamp: String?): String {
-    if (timestamp == null) return ""
+    if (timestamp.isNullOrBlank()) return ""
     return try {
-        val millis = timestamp.toLongOrNull() ?: return timestamp.take(16)
-        val date = java.util.Date(millis)
-        val sdf = java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault())
-        sdf.format(date)
+        val instant = timestamp.toLongOrNull()?.let { java.time.Instant.ofEpochMilli(it) }
+            ?: runCatching { java.time.Instant.parse(timestamp) }.getOrNull()
+            ?: return timestamp.take(16)
+
+        val formatter = java.time.format.DateTimeFormatter.ofPattern(
+            "dd MMM, hh:mm a",
+            java.util.Locale.getDefault()
+        )
+        formatter.format(instant.atZone(java.time.ZoneId.systemDefault()))
     } catch (e: Exception) {
         timestamp.take(16)
     }
+}
+
+private fun prettyPersonName(value: String?): String? {
+    if (value.isNullOrBlank()) return null
+
+    if (isLikelyUuid(value.trim())) return null
+
+    val localPart = value.substringBefore('@').trim()
+    val source = if (localPart.isNotBlank()) localPart else value.trim()
+    val words = source
+        .replace(Regex("[._-]+"), " ")
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+
+    if (words.isEmpty()) return value.trim().takeIf { it.isNotBlank() }
+
+    return words.joinToString(" ") { word ->
+        word.lowercase().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+    }
+}
+
+private fun resolveCreatorLabel(
+    createdByUserId: String?,
+    joinedCreatorName: String?,
+    creatorNameByUserId: Map<String, String>,
+    currentUserId: String?,
+    currentUserLabel: String
+): String {
+    // If we have a name from the database join, use it, 
+    // unless it looks like an email or is just a UUID.
+    val direct = joinedCreatorName?.trim()
+    if (!direct.isNullOrBlank() && !direct.contains("@") && !isLikelyUuid(direct)) {
+        return direct
+    }
+
+    // Try looking up in the current shop's members list
+    if (!createdByUserId.isNullOrBlank()) {
+        if (createdByUserId == currentUserId) return currentUserLabel
+        val memberName = creatorNameByUserId[createdByUserId]
+        if (!memberName.isNullOrBlank() && !memberName.contains("@") && !isLikelyUuid(memberName)) {
+            return memberName
+        }
+        
+        // Fallback to pretty version of ID/Email if available
+        prettyPersonName(memberName ?: createdByUserId)?.let { return it }
+    }
+
+    return direct ?: "System"
+}
+
+private fun isLikelyUuid(value: String): Boolean {
+    return Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+        .matches(value.trim())
 }
 
 @Composable
@@ -766,7 +967,11 @@ fun MemberItem(member: com.example.ledgerapp.auth.model.ShopMember) {
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = member.email ?: member.userId, fontWeight = FontWeight.Medium)
+                val memberLabel = member.displayName
+                    ?: prettyPersonName(member.email)
+                    ?: member.email
+                    ?: member.userId
+                Text(text = memberLabel, fontWeight = FontWeight.Medium)
                 Text(text = member.role.uppercase(), style = MaterialTheme.typography.labelSmall)
             }
         }

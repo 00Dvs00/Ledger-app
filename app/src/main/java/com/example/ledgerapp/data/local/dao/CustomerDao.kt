@@ -23,6 +23,8 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE shopId = :shopId")
     fun getCustomersByShop(shopId: String): Flow<List<CustomerEntity>>
 
+    @Query("DELETE FROM customers WHERE shopId = :shopId")
+    suspend fun deleteCustomersByShop(shopId: String)
     @Query("""
         SELECT customers.*, 
             COALESCE(SUM(CASE WHEN transactions.type = 'debt' AND transactions.isVoided = 0 THEN transactions.amount ELSE 0 END), 0) - 

@@ -17,7 +17,7 @@ import com.example.ledgerapp.data.local.entity.*
         AuditLogEntity::class,
         SyncOperationEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class LedgerDatabase : RoomDatabase() {
@@ -25,4 +25,5 @@ abstract class LedgerDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
     abstract fun transactionDao(): TransactionDao
     abstract fun syncDao(): SyncDao
+    abstract fun auditLogDao(): com.example.ledgerapp.data.local.dao.AuditLogDao
 }

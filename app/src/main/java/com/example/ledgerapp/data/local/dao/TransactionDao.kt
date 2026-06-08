@@ -10,7 +10,13 @@ import kotlinx.coroutines.flow.Flow
 data class TransactionWithCustomer(
     @androidx.room.Embedded val transaction: TransactionEntity,
     val firstName: String,
-    val lastName: String
+    val lastName: String,
+    val creatorName: String?
+)
+
+data class TransactionWithCreator(
+    @androidx.room.Embedded val transaction: TransactionEntity,
+    val creatorName: String?
 )
 
 @Dao
@@ -21,13 +27,23 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransactions(transactions: List<TransactionEntity>)
 
+    @Query("""
+        SELECT transactions.*, COALESCE(shop_members.display_name, shop_members.email) as creatorName
+        FROM transactions 
+        LEFT JOIN shop_members ON transactions.createdBy = shop_members.userId AND transactions.shopId = shop_members.shopId
+        WHERE transactions.customerId = :customerId 
+        ORDER BY transactions.createdAt DESC
+    """)
+    fun getTransactionsWithCreatorByCustomer(customerId: String): Flow<List<TransactionWithCreator>>
+
     @Query("SELECT * FROM transactions WHERE customerId = :customerId ORDER BY createdAt DESC")
     fun getTransactionsByCustomer(customerId: String): Flow<List<TransactionEntity>>
 
     @Query("""
-        SELECT transactions.*, customers.firstName, customers.lastName 
+        SELECT transactions.*, customers.firstName, customers.lastName, COALESCE(shop_members.display_name, shop_members.email) as creatorName
         FROM transactions 
         JOIN customers ON transactions.customerId = customers.id 
+        LEFT JOIN shop_members ON transactions.createdBy = shop_members.userId AND transactions.shopId = shop_members.shopId
         WHERE transactions.shopId = :shopId 
         ORDER BY transactions.createdAt DESC
     """)
@@ -35,6 +51,9 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions WHERE shopId = :shopId ORDER BY createdAt DESC")
     fun getTransactionsByShop(shopId: String): Flow<List<TransactionEntity>>
+
+    @Query("DELETE FROM transactions WHERE shopId = :shopId")
+    suspend fun deleteTransactionsByShop(shopId: String)
 
     @Query("""
         SELECT 

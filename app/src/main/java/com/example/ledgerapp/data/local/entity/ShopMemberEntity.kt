@@ -10,6 +10,7 @@ data class ShopMemberEntity(
     val userId: String,
     val email: String?,
     val role: String,
+    @androidx.room.ColumnInfo(name = "display_name") val displayName: String?,
     val membershipStatus: String,
     val addedBy: String?,
     val joinedAt: String,

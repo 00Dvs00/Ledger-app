@@ -9,6 +9,7 @@ data class ShopMember(
     val userId: String,
     val role: String, // 'owner' or 'member'
     val email: String? = null,
+    val displayName: String? = null,
     val membershipStatus: String = "active", // 'active', 'inactive', or 'removed'
     val addedBy: String? = null,
     val joinedAt: String? = null,

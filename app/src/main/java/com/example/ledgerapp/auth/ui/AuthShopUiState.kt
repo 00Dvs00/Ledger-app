@@ -5,6 +5,8 @@ import com.example.ledgerapp.auth.model.AuthSession
 data class AuthShopUiState(
     val isLoading: Boolean = false,
     val session: AuthSession? = null,
+    val firstName: String = "",
+    val lastName: String = "",
     val email: String = "",
     val password: String = "",
     val isSigningUp: Boolean = false,
@@ -22,6 +24,7 @@ data class AuthShopUiState(
     val shopIdToJoin: String = "",
     val showPostSignUpOptions: Boolean = false,
     val hasResolvedShopState: Boolean = false,
+    val setupStep: Int = 0, // 0: Profile, 1: Shop Selection/Creation
     
     // Dashboard Data
     val totalBalance: Double = 0.0,
