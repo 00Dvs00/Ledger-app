@@ -37,7 +37,10 @@ class SyncWorker @AssistedInject constructor(
                 }
 
                 if (success) {
-                    syncDao.updateSyncStatus(op.id, "synced", System.currentTimeMillis().toString())
+                    val syncedAt = java.time.Instant.now().toString()
+                    syncDao.updateSyncStatus(op.id, "synced", syncedAt)
+                    // Also upload the sync operation record itself to Supabase for auditing
+                    authShopRepository.uploadSyncOperation(op.copy(operationStatus = "synced", syncedAt = syncedAt))
                 } else {
                     hasError = true
                 }
@@ -53,17 +56,13 @@ class SyncWorker @AssistedInject constructor(
         val customer = json.decodeFromString(Customer.serializer(), payload)
         return when (type) {
             "INSERT" -> authShopRepository.createCustomer(
-                customer.shopId,
-                customer.firstName,
-                customer.lastName,
-                customer.reference
+                shopId = customer.shopId,
+                firstName = customer.firstName,
+                lastName = customer.lastName,
+                reference = customer.reference,
+                id = customer.id
             ).isSuccess
-            "UPDATE" -> authShopRepository.updateCustomer(
-                customer.id,
-                customer.firstName,
-                customer.lastName,
-                customer.status
-            ).isSuccess
+            "UPDATE" -> authShopRepository.updateCustomer(customer).isSuccess
             else -> true
         }
     }
@@ -72,11 +71,12 @@ class SyncWorker @AssistedInject constructor(
         val transaction = json.decodeFromString(Transaction.serializer(), payload)
         return when (type) {
             "INSERT" -> authShopRepository.createTransaction(
-                transaction.shopId,
-                transaction.customerId,
-                transaction.type,
-                transaction.amount,
-                transaction.note
+                shopId = transaction.shopId,
+                customerId = transaction.customerId,
+                type = transaction.type,
+                amount = transaction.amount,
+                note = transaction.note,
+                id = transaction.id
             ).isSuccess
             "VOID" -> authShopRepository.voidTransaction(transaction.id).isSuccess
             else -> true

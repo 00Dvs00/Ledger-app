@@ -10,7 +10,6 @@ data class CustomerUiState(
     val showCreateDialog: Boolean = false,
     val firstName: String = "",
     val lastName: String = "",
-    val reference: String = "",
     val initialAmount: String = "",
     val errorMessage: String? = null,
     val duplicateWarning: String? = null,

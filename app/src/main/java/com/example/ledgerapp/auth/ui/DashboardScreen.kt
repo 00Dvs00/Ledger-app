@@ -75,6 +75,11 @@ fun DashboardScreen(
         }
     }
 
+    // Reset selected customer when switching tabs (User Request)
+    androidx.compose.runtime.LaunchedEffect(state.currentTab) {
+        customerViewModel.selectCustomer(null)
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
@@ -158,7 +163,6 @@ fun DashboardScreen(
                 currentUserLabel = currentUserLabel,
                 padding = padding,
                 onBack = { customerViewModel.selectCustomer(null) },
-                onArchive = customerViewModel::archiveCustomer,
                 onAddDebt = { transactionViewModel.toggleAddDialog(true, "debt") },
                 onAddPayment = { transactionViewModel.toggleAddDialog(true, "payment") },
                 onVoid = transactionViewModel::voidTransaction
@@ -168,7 +172,6 @@ fun DashboardScreen(
                 AddTransactionDialog(
                     state = transactionState,
                     onAmountChange = transactionViewModel::onAmountChange,
-                    onNoteChange = transactionViewModel::onNoteChange,
                     onDismiss = { transactionViewModel.toggleAddDialog(false) },
                     onConfirm = { transactionViewModel.addTransaction(selectedCustomer.id) }
                 )
@@ -186,10 +189,7 @@ fun DashboardScreen(
                     state = state,
                     padding = padding,
                     onInviteeEmailChange = onInviteeEmailChange,
-                    onDeleteShop = onDeleteShop,
-                    creatorNameByUserId = creatorNameByUserId,
-                    currentUserId = state.session?.userId,
-                    currentUserLabel = currentUserLabel
+                    onDeleteShop = onDeleteShop
                 )
             }
         }
@@ -222,16 +222,9 @@ fun DashboardScreen(
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
                         )
                         OutlinedTextField(
-                            value = customerState.reference,
-                            onValueChange = customerViewModel::onReferenceChange,
-                            label = { Text("Reference / Phone (Optional)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
-                        )
-                        OutlinedTextField(
                             value = customerState.initialAmount,
                             onValueChange = customerViewModel::onInitialAmountChange,
-                            label = { Text("Initial Debt Amount (Optional)") },
+                            label = { Text("Amount") },
                             modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
@@ -392,7 +385,6 @@ fun CustomerProfileContent(
     currentUserLabel: String,
     padding: PaddingValues,
     onBack: () -> Unit,
-    onArchive: () -> Unit,
     onAddDebt: () -> Unit,
     onAddPayment: () -> Unit,
     onVoid: (String) -> Unit
@@ -414,11 +406,6 @@ fun CustomerProfileContent(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            if (customer.status != "archived") {
-                TextButton(onClick = onArchive) {
-                    Text("Archive", color = MaterialTheme.colorScheme.error)
-                }
-            }
         }
 
         Card(
@@ -436,9 +423,6 @@ fun CustomerProfileContent(
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Status: ${customer.status.uppercase()}", style = MaterialTheme.typography.labelMedium)
-                    if (!customer.reference.isNullOrBlank()) {
-                        Text("Ref: ${customer.reference}", style = MaterialTheme.typography.labelMedium)
-                    }
                 }
             }
         }
@@ -495,7 +479,6 @@ fun CustomerProfileContent(
 fun AddTransactionDialog(
     state: TransactionUiState,
     onAmountChange: (String) -> Unit,
-    onNoteChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -514,13 +497,6 @@ fun AddTransactionDialog(
                         autoCorrectEnabled = false
                     ),
                     singleLine = true
-                )
-                OutlinedTextField(
-                    value = state.note,
-                    onValueChange = onNoteChange,
-                    label = { Text("Note / Description (Optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
                 )
                 if (state.errorMessage != null) {
                     Text(
@@ -574,10 +550,7 @@ fun ShopTabContent(
     state: AuthShopUiState, 
     padding: PaddingValues,
     onInviteeEmailChange: (String) -> Unit,
-    onDeleteShop: () -> Unit = {},
-    creatorNameByUserId: Map<String, String> = emptyMap(),
-    currentUserId: String? = null,
-    currentUserLabel: String = "You"
+    onDeleteShop: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -638,21 +611,6 @@ fun ShopTabContent(
                         value = "₹${"%.2f".format(state.totalPayment)}",
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Recent Transactions (Moved here)
-            if (state.recentTransactions.isNotEmpty()) {
-                item {
-                    Text("Recent Transactions", style = MaterialTheme.typography.titleMedium)
-                }
-                items(state.recentTransactions) { item ->
-                    RecentTransactionItem(
-                        item = item,
-                        creatorNameByUserId = creatorNameByUserId,
-                        currentUserId = currentUserId,
-                        currentUserLabel = currentUserLabel
                     )
                 }
             }
@@ -869,7 +827,7 @@ fun TransactionItem(
             
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = item.transaction.note ?: (if (item.transaction.type == "debt") "Debt" else "Payment"),
+                    text = if (item.transaction.type == "debt") "Debt" else "Payment",
                     fontWeight = FontWeight.Medium
                 )
                 Text(
@@ -892,16 +850,17 @@ private fun formatDateTime(timestamp: String?): String {
     if (timestamp.isNullOrBlank()) return ""
     return try {
         val instant = timestamp.toLongOrNull()?.let { java.time.Instant.ofEpochMilli(it) }
+            ?: runCatching { java.time.OffsetDateTime.parse(timestamp).toInstant() }.getOrNull()
             ?: runCatching { java.time.Instant.parse(timestamp) }.getOrNull()
-            ?: return timestamp.take(16)
+            ?: return timestamp
 
         val formatter = java.time.format.DateTimeFormatter.ofPattern(
-            "dd MMM, hh:mm a",
-            java.util.Locale.getDefault()
+            "dd MMM yyyy, h:mm a",
+            java.util.Locale.ENGLISH
         )
         formatter.format(instant.atZone(java.time.ZoneId.systemDefault()))
     } catch (e: Exception) {
-        timestamp.take(16)
+        timestamp.take(20)
     }
 }
 

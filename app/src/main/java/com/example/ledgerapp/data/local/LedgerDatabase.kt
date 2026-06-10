@@ -17,7 +17,7 @@ import com.example.ledgerapp.data.local.entity.*
         AuditLogEntity::class,
         SyncOperationEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class LedgerDatabase : RoomDatabase() {

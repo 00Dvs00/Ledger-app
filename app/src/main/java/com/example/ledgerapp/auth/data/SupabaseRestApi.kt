@@ -255,14 +255,18 @@ class SupabaseRestApi @Inject constructor(
         firstName: String,
         lastName: String,
         reference: String? = null,
-        createdBy: String
+        createdBy: String,
+        updatedBy: String? = null,
+        id: String? = null
     ): String {
         val body = buildJsonObject {
+            if (!id.isNullOrBlank()) put("id", JsonPrimitive(id))
             put("shop_id", JsonPrimitive(shopId))
             put("first_name", JsonPrimitive(firstName))
             put("last_name", JsonPrimitive(lastName))
             if (!reference.isNullOrBlank()) put("reference", JsonPrimitive(reference))
             put("created_by", JsonPrimitive(createdBy))
+            if (!updatedBy.isNullOrBlank()) put("updated_by", JsonPrimitive(updatedBy))
         }
         val response = request(
             method = "POST",
@@ -279,21 +283,20 @@ class SupabaseRestApi @Inject constructor(
 
     fun updateCustomer(
         accessToken: String,
-        customerId: String,
-        firstName: String? = null,
-        lastName: String? = null,
-        status: String? = null,
-        updatedBy: String? = null
+        customer: com.example.ledgerapp.auth.model.Customer
     ) {
         val body = buildJsonObject {
-            if (!firstName.isNullOrBlank()) put("first_name", JsonPrimitive(firstName))
-            if (!lastName.isNullOrBlank()) put("last_name", JsonPrimitive(lastName))
-            if (!status.isNullOrBlank()) put("status", JsonPrimitive(status))
-            if (!updatedBy.isNullOrBlank()) put("updated_by", JsonPrimitive(updatedBy))
+            put("first_name", JsonPrimitive(customer.firstName))
+            put("last_name", JsonPrimitive(customer.lastName))
+            put("status", JsonPrimitive(customer.status))
+            customer.reference?.let { put("reference", JsonPrimitive(it)) }
+            customer.updatedBy?.let { put("updated_by", JsonPrimitive(it)) }
+            customer.settledAt?.let { put("settled_at", JsonPrimitive(it)) }
+            customer.archivedAt?.let { put("archived_at", JsonPrimitive(it)) }
         }
         request(
             method = "PATCH",
-            path = "/rest/v1/customers?id=eq.$customerId",
+            path = "/rest/v1/customers?id=eq.${customer.id}",
             bearerToken = accessToken,
             body = body
         )
@@ -337,15 +340,19 @@ class SupabaseRestApi @Inject constructor(
         type: String,
         amount: String,
         note: String? = null,
-        createdBy: String
+        createdBy: String,
+        updatedBy: String? = null,
+        id: String? = null
     ): String {
         val body = buildJsonObject {
+            if (!id.isNullOrBlank()) put("id", JsonPrimitive(id))
             put("shop_id", JsonPrimitive(shopId))
             put("customer_id", JsonPrimitive(customerId))
             put("type", JsonPrimitive(type))
             put("amount", JsonPrimitive(amount))
             if (!note.isNullOrBlank()) put("note", JsonPrimitive(note))
             put("created_by", JsonPrimitive(createdBy))
+            if (!updatedBy.isNullOrBlank()) put("updated_by", JsonPrimitive(updatedBy))
         }
         val response = request(
             method = "POST",
@@ -390,6 +397,33 @@ class SupabaseRestApi @Inject constructor(
         request(
             method = "PATCH",
             path = "/rest/v1/transactions?id=eq.$transactionId",
+            bearerToken = accessToken,
+            body = body
+        )
+    }
+
+    // ========== SYNC OPERATION ENDPOINTS ==========
+    fun createSyncOperation(
+        accessToken: String,
+        operation: com.example.ledgerapp.data.local.entity.SyncOperationEntity
+    ) {
+        val body = buildJsonObject {
+            put("id", JsonPrimitive(operation.id))
+            put("device_id", JsonPrimitive(operation.deviceId))
+            put("shop_id", JsonPrimitive(operation.shopId))
+            put("entity_type", JsonPrimitive(operation.entityType))
+            put("entity_id", JsonPrimitive(operation.entityId))
+            put("operation_type", JsonPrimitive(operation.operationType))
+            put("payload", json.parseToJsonElement(operation.payload))
+            put("operation_status", JsonPrimitive(operation.operationStatus))
+            put("retry_count", JsonPrimitive(operation.retryCount))
+            put("version", JsonPrimitive(operation.version))
+            put("created_at", JsonPrimitive(operation.createdAt))
+            operation.syncedAt?.let { put("synced_at", JsonPrimitive(it)) }
+        }
+        request(
+            method = "POST",
+            path = "/rest/v1/sync_operations",
             bearerToken = accessToken,
             body = body
         )

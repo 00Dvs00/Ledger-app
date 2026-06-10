@@ -11,6 +11,7 @@ import com.example.ledgerapp.data.mapper.toEntity
 import com.example.ledgerapp.domain.repository.TransactionRepository
 import com.example.ledgerapp.domain.repository.TransactionWithCreator
 import com.example.ledgerapp.domain.repository.TransactionWithCustomer
+import com.example.ledgerapp.sync.SyncManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
@@ -23,6 +24,7 @@ class TransactionRepositoryImpl @Inject constructor(
     private val database: LedgerDatabase,
     private val transactionDao: TransactionDao,
     private val syncDao: SyncDao,
+    private val syncManager: SyncManager,
     private val json: Json
 ) : TransactionRepository {
 
@@ -76,11 +78,12 @@ class TransactionRepositoryImpl @Inject constructor(
                 operationStatus = "pending",
                 retryCount = 0,
                 version = transaction.version,
-                createdAt = System.currentTimeMillis().toString(),
+                createdAt = java.time.Instant.now().toString(),
                 syncedAt = null
             )
             syncDao.insertSyncOperation(syncOp)
         }
+        syncManager.triggerImmediateSync()
     }
 
     override suspend fun voidTransaction(transactionId: String): Result<Unit> = runCatching {

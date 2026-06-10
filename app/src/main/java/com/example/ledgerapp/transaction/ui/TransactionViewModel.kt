@@ -34,17 +34,13 @@ class TransactionViewModel @Inject constructor(
     }
 
     fun toggleAddDialog(show: Boolean, type: String = "debt") {
-        _uiState.update { it.copy(showAddDialog = show, addType = type, amount = "", note = "", errorMessage = null) }
+        _uiState.update { it.copy(showAddDialog = show, addType = type, amount = "", errorMessage = null) }
     }
 
     fun onAmountChange(value: String) {
         if (value.isEmpty() || value.toDoubleOrNull() != null) {
             _uiState.update { it.copy(amount = value) }
         }
-    }
-
-    fun onNoteChange(value: String) {
-        _uiState.update { it.copy(note = value) }
     }
 
     fun addTransaction(customerId: String) {
@@ -66,12 +62,12 @@ class TransactionViewModel @Inject constructor(
                 customerId = customerId,
                 type = state.addType,
                 amount = state.amount,
-                note = state.note.ifBlank { if (state.addType == "debt") "Debt" else "Payment" },
+                note = null,
                 createdBy = session.userId,
                 version = 1,
                 isVoided = false,
-                createdAt = System.currentTimeMillis().toString(),
-                updatedAt = System.currentTimeMillis().toString()
+                createdAt = java.time.Instant.now().toString(),
+                updatedAt = java.time.Instant.now().toString()
             )
 
             transactionRepository.createTransaction(newTransaction).onSuccess {

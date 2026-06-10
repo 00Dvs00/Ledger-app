@@ -10,6 +10,7 @@ import com.example.ledgerapp.data.local.entity.SyncOperationEntity
 import com.example.ledgerapp.data.mapper.toDomain
 import com.example.ledgerapp.data.mapper.toEntity
 import com.example.ledgerapp.domain.repository.CustomerRepository
+import com.example.ledgerapp.sync.SyncManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
@@ -22,6 +23,7 @@ class CustomerRepositoryImpl @Inject constructor(
     private val database: LedgerDatabase,
     private val customerDao: CustomerDao,
     private val syncDao: SyncDao,
+    private val syncManager: SyncManager,
     private val json: Json
 ) : CustomerRepository {
 
@@ -68,11 +70,12 @@ class CustomerRepositoryImpl @Inject constructor(
                 operationStatus = "pending",
                 retryCount = 0,
                 version = 1,
-                createdAt = System.currentTimeMillis().toString(),
+                createdAt = java.time.Instant.now().toString(),
                 syncedAt = null
             )
             syncDao.insertSyncOperation(syncOp)
         }
+        syncManager.triggerImmediateSync()
     }
 
     override suspend fun updateCustomer(customer: Customer): Result<Unit> = runCatching {
@@ -91,10 +94,11 @@ class CustomerRepositoryImpl @Inject constructor(
                 operationStatus = "pending",
                 retryCount = 0,
                 version = 1,
-                createdAt = System.currentTimeMillis().toString(),
+                createdAt = java.time.Instant.now().toString(),
                 syncedAt = null
             )
             syncDao.insertSyncOperation(syncOp)
         }
+        syncManager.triggerImmediateSync()
     }
 }

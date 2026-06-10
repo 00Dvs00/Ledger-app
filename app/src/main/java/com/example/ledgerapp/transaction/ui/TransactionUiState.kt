@@ -8,7 +8,6 @@ data class TransactionUiState(
     val showAddDialog: Boolean = false,
     val addType: String = "debt", // 'debt' or 'payment'
     val amount: String = "",
-    val note: String = "",
     val errorMessage: String? = null,
     val balance: Double = 0.0
 )

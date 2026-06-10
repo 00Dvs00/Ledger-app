@@ -133,6 +133,9 @@ class AuthShopViewModel @Inject constructor(
 
     private fun fetchDashboardData(shopId: String) {
         viewModelScope.launch {
+            repository.syncRemoteData(shopId)
+        }
+        viewModelScope.launch {
             // Fetch customers count reactively
             customerRepository.getCustomers(shopId).collect { customers ->
                 _uiState.update { it.copy(customerCount = customers.size) }
@@ -431,6 +434,9 @@ class AuthShopViewModel @Inject constructor(
 
     fun refreshDashboard() {
         val shopId = _uiState.value.currentShop?.id ?: return
+        viewModelScope.launch {
+            repository.syncRemoteData(shopId)
+        }
         fetchMembers(shopId)
         fetchDashboardData(shopId)
     }

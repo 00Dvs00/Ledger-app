@@ -76,10 +76,6 @@ class CustomerViewModel @Inject constructor(
         _uiState.update { it.copy(lastName = name) }
     }
 
-    fun onReferenceChange(ref: String) {
-        _uiState.update { it.copy(reference = ref) }
-    }
-
     fun onInitialAmountChange(amount: String) {
         if (amount.isEmpty() || amount.toDoubleOrNull() != null) {
             _uiState.update { it.copy(initialAmount = amount) }
@@ -93,7 +89,7 @@ class CustomerViewModel @Inject constructor(
     fun archiveCustomer() {
         val customer = uiState.value.selectedCustomer ?: return
         viewModelScope.launch {
-            val updated = customer.copy(status = "archived", updatedAt = System.currentTimeMillis().toString())
+            val updated = customer.copy(status = "archived", updatedAt = java.time.Instant.now().toString())
             customerRepository.updateCustomer(updated).onSuccess {
                 _uiState.update { it.copy(selectedCustomer = updated) }
             }
@@ -127,13 +123,13 @@ class CustomerViewModel @Inject constructor(
             }
 
             val customerId = UUID.randomUUID().toString()
-            val now = System.currentTimeMillis().toString()
+            val now = java.time.Instant.now().toString()
             val newCustomer = Customer(
                 id = customerId,
                 shopId = shopId,
                 firstName = firstName,
                 lastName = lastName,
-                reference = state.reference.takeIf { it.isNotBlank() },
+                reference = null,
                 status = "active",
                 createdBy = session.userId,
                 createdAt = now,
@@ -149,7 +145,7 @@ class CustomerViewModel @Inject constructor(
                         customerId = customerId,
                         type = "debt",
                         amount = state.initialAmount,
-                        note = "Debt",
+                        note = null,
                         createdBy = session.userId,
                         version = 1,
                         isVoided = false,
@@ -160,7 +156,7 @@ class CustomerViewModel @Inject constructor(
                 }
 
                 toggleCreateDialog(false)
-                _uiState.update { it.copy(firstName = "", lastName = "", reference = "", initialAmount = "") }
+                _uiState.update { it.copy(firstName = "", lastName = "", initialAmount = "") }
             }.onFailure { t ->
                 _uiState.update { it.copy(errorMessage = "Failed to create customer: ${t.message}") }
             }

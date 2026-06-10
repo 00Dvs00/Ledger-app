@@ -13,6 +13,7 @@ import com.example.ledgerapp.data.local.dao.SyncDao
 import com.example.ledgerapp.data.local.dao.AuditLogDao
 import com.example.ledgerapp.data.local.entity.ShopMemberEntity
 import com.example.ledgerapp.data.local.entity.ShopEntity
+import com.example.ledgerapp.data.mapper.toEntity
 import com.example.ledgerapp.di.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -92,8 +93,8 @@ class AuthShopRepositoryImpl @Inject constructor(
                     name = shopName,
                     ownerUserId = session.userId,
                     status = "active",
-                    createdAt = System.currentTimeMillis().toString(),
-                    updatedAt = System.currentTimeMillis().toString()
+                    createdAt = java.time.Instant.now().toString(),
+                    updatedAt = java.time.Instant.now().toString()
                 )
             )
 
@@ -143,8 +144,8 @@ class AuthShopRepositoryImpl @Inject constructor(
                         name = shop.name,
                         ownerUserId = shop.ownerUserId,
                         status = "active",
-                        createdAt = System.currentTimeMillis().toString(),
-                        updatedAt = System.currentTimeMillis().toString()
+                        createdAt = java.time.Instant.now().toString(),
+                        updatedAt = java.time.Instant.now().toString()
                     )
                 )
             }
@@ -193,7 +194,7 @@ class AuthShopRepositoryImpl @Inject constructor(
                     displayName = m.displayName,
                     membershipStatus = m.membershipStatus,
                     addedBy = m.addedBy,
-                    joinedAt = m.joinedAt ?: System.currentTimeMillis().toString(),
+                    joinedAt = m.joinedAt ?: java.time.Instant.now().toString(),
                     removedAt = m.removedAt
                 )
             })
@@ -259,7 +260,7 @@ class AuthShopRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun createCustomer(shopId: String, firstName: String, lastName: String, reference: String?): Result<String> = withContext(ioDispatcher) {
+    override suspend fun createCustomer(shopId: String, firstName: String, lastName: String, reference: String?, id: String?): Result<String> = withContext(ioDispatcher) {
         runCatching {
             val session = requireSession()
             restApi.createCustomer(
@@ -268,21 +269,19 @@ class AuthShopRepositoryImpl @Inject constructor(
                 firstName = firstName,
                 lastName = lastName,
                 reference = reference,
-                createdBy = session.userId
+                createdBy = session.userId,
+                updatedBy = session.userId,
+                id = id
             )
         }
     }
 
-    override suspend fun updateCustomer(customerId: String, firstName: String?, lastName: String?, status: String?): Result<Unit> = withContext(ioDispatcher) {
+    override suspend fun updateCustomer(customer: Customer): Result<Unit> = withContext(ioDispatcher) {
         runCatching {
             val session = requireSession()
             restApi.updateCustomer(
                 accessToken = session.accessToken,
-                customerId = customerId,
-                firstName = firstName,
-                lastName = lastName,
-                status = status,
-                updatedBy = session.userId
+                customer = customer.copy(updatedBy = session.userId)
             )
         }
     }
@@ -336,7 +335,7 @@ class AuthShopRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun createTransaction(shopId: String, customerId: String, type: String, amount: String, note: String?): Result<String> = withContext(ioDispatcher) {
+    override suspend fun createTransaction(shopId: String, customerId: String, type: String, amount: String, note: String?, id: String?): Result<String> = withContext(ioDispatcher) {
         runCatching {
             val session = requireSession()
             restApi.createTransaction(
@@ -346,7 +345,9 @@ class AuthShopRepositoryImpl @Inject constructor(
                 type = type,
                 amount = amount,
                 note = note,
-                createdBy = session.userId
+                createdBy = session.userId,
+                updatedBy = session.userId,
+                id = id
             )
         }
     }
@@ -386,6 +387,33 @@ class AuthShopRepositoryImpl @Inject constructor(
             customerDao.deleteCustomersByShop(shopId)
             auditLogDao.deleteAuditLogsByShop(shopId)
             syncDao.deleteOperationsByShop(shopId)
+        }
+    }
+
+    override suspend fun syncRemoteData(shopId: String): Result<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            Log.d("AuthShopRepositoryImpl", "Syncing remote data for shop: $shopId")
+            
+            // 0. Fetch Members (to ensure we can resolve creator names)
+            getShopMembers(shopId).getOrThrow()
+
+            // 1. Fetch Customers
+            val customers = getCustomers(shopId).getOrThrow()
+            customerDao.insertCustomers(customers.map { it.toEntity() })
+            
+            // 2. Fetch Transactions
+            val transactions = getTransactions(shopId).getOrThrow()
+            transactionDao.insertTransactions(transactions.map { it.toEntity() })
+            
+            Log.i("AuthShopRepositoryImpl", "Remote data sync completed: ${customers.size} customers, ${transactions.size} transactions")
+            Unit
+        }
+    }
+
+    override suspend fun uploadSyncOperation(operation: com.example.ledgerapp.data.local.entity.SyncOperationEntity): Result<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            val session = requireSession()
+            restApi.createSyncOperation(session.accessToken, operation)
         }
     }
 
