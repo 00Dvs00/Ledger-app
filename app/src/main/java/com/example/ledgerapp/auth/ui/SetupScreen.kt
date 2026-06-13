@@ -62,31 +62,34 @@ fun SetupScreen(
                     modifier = Modifier.padding(vertical = 16.dp)
                 )
 
-                OutlinedTextField(
-                    value = state.firstName,
-                    onValueChange = onFirstNameChange,
-                    label = { Text("First Name") },
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Text
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = state.firstName,
+                        onValueChange = onFirstNameChange,
+                        label = { Text("First Name") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Text
+                        )
                     )
-                )
-                
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = state.lastName,
-                    onValueChange = onLastNameChange,
-                    label = { Text("Last Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Text
+                    
+                    OutlinedTextField(
+                        value = state.lastName,
+                        onValueChange = onLastNameChange,
+                        label = { Text("Last Name") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Text
+                        )
                     )
-                )
+                }
 
                 Spacer(modifier = Modifier.height(32.dp))
 

@@ -75,9 +75,10 @@ fun DashboardScreen(
         }
     }
 
-    // Reset selected customer when switching tabs (User Request)
+    // Reset selected customer and search query when switching tabs (User Request)
     androidx.compose.runtime.LaunchedEffect(state.currentTab) {
         customerViewModel.selectCustomer(null)
+        customerViewModel.onSearchQueryChange("")
     }
 
     Scaffold(
@@ -195,63 +196,97 @@ fun DashboardScreen(
         }
 
         if (customerState.showCreateDialog) {
-            AlertDialog(
+            ModalBottomSheet(
                 onDismissRequest = { customerViewModel.toggleCreateDialog(false) },
-                title = { Text("New Customer") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (customerState.duplicateWarning != null) {
-                            Text(
-                                text = customerState.duplicateWarning!!,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                dragHandle = { BottomSheetDefaults.DragHandle() },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = 48.dp)
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = "New Customer",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (customerState.duplicateWarning != null) {
+                        Text(
+                            text = customerState.duplicateWarning!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedTextField(
                             value = customerState.firstName,
                             onValueChange = customerViewModel::onFirstNameChange,
                             label = { Text("First Name *") },
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                autoCorrectEnabled = false,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            )
                         )
+                        
                         OutlinedTextField(
                             value = customerState.lastName,
                             onValueChange = customerViewModel::onLastNameChange,
                             label = { Text("Last Name *") },
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false)
-                        )
-                        OutlinedTextField(
-                            value = customerState.initialAmount,
-                            onValueChange = customerViewModel::onInitialAmountChange,
-                            label = { Text("Amount") },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                                autoCorrectEnabled = false
-                            ),
-                            singleLine = true
-                        )
-                        if (customerState.errorMessage != null) {
-                            Text(
-                                text = customerState.errorMessage!!,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
+                                autoCorrectEnabled = false,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
                             )
-                        }
+                        )
                     }
-                },
-                confirmButton = {
-                    Button(onClick = customerViewModel::createCustomer) {
-                        Text(if (customerState.duplicateWarning != null) "Confirm Anyway" else "Create")
+
+                    OutlinedTextField(
+                        value = customerState.initialAmount,
+                        onValueChange = customerViewModel::onInitialAmountChange,
+                        label = { Text("Amount") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                            autoCorrectEnabled = false,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
+                        singleLine = true
+                    )
+
+                    if (customerState.errorMessage != null) {
+                        Text(
+                            text = customerState.errorMessage!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { customerViewModel.toggleCreateDialog(false) }) {
-                        Text("Cancel")
+
+                    Button(
+                        onClick = customerViewModel::createCustomer,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(16.dp),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Text(
+                            text = if (customerState.duplicateWarning != null) "Confirm Anyway" else "Create Customer",
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     }
                 }
-            )
+            }
         }
     }
 }
@@ -279,12 +314,16 @@ fun HomeContent(state: AuthShopUiState, padding: PaddingValues) {
         }
     }
 
+    val groupedTransactions = remember(state.recentTransactions) {
+        state.recentTransactions.groupBy { formatDateOnly(it.transaction.createdAt) }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(padding)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Column(horizontalAlignment = Alignment.Start) {
@@ -297,6 +336,7 @@ fun HomeContent(state: AuthShopUiState, padding: PaddingValues) {
                     Text(text = it.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (state.recentTransactions.isEmpty()) {
@@ -315,13 +355,23 @@ fun HomeContent(state: AuthShopUiState, padding: PaddingValues) {
                 }
             }
         } else {
-            items(state.recentTransactions) { item ->
-                RecentTransactionItem(
-                    item = item,
-                    creatorNameByUserId = creatorNameByUserId,
-                    currentUserId = state.session?.userId,
-                    currentUserLabel = currentUserLabel
-                )
+            groupedTransactions.forEach { (date, transactions) ->
+                item {
+                    Text(
+                        text = date,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                    )
+                }
+                items(transactions) { transactionItem ->
+                    RecentTransactionItem(
+                        item = transactionItem,
+                        creatorNameByUserId = creatorNameByUserId,
+                        currentUserId = state.session?.userId,
+                        currentUserLabel = currentUserLabel
+                    )
+                }
             }
         }
     }
@@ -458,23 +508,37 @@ fun CustomerProfileContent(
                 Text("No transactions yet.")
             }
         } else {
+            val groupedTransactions = remember(state.transactions) {
+                state.transactions.groupBy { formatDateOnly(it.transaction.createdAt) }
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(state.transactions) { item ->
-                    TransactionItem(
-                        item = item,
-                        creatorNameByUserId = creatorNameByUserId,
-                        currentUserId = currentUserId,
-                        currentUserLabel = currentUserLabel
-                    )
+                groupedTransactions.forEach { (date, transactions) ->
+                    item {
+                        Text(
+                            text = date,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                    items(transactions) { transactionItem ->
+                        TransactionItem(
+                            item = transactionItem,
+                            creatorNameByUserId = creatorNameByUserId,
+                            currentUserId = currentUserId,
+                            currentUserLabel = currentUserLabel
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddTransactionDialog(
     state: TransactionUiState,
@@ -482,42 +546,66 @@ fun AddTransactionDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (state.addType == "debt") "New Debt Entry" else "New Payment Entry") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = state.amount,
-                    onValueChange = onAmountChange,
-                    label = { Text("Amount (₹) *") },
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                        autoCorrectEnabled = false
-                    ),
-                    singleLine = true
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 48.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = if (state.addType == "debt") "New Debt Entry" else "New Payment Entry",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            OutlinedTextField(
+                value = state.amount,
+                onValueChange = onAmountChange,
+                label = { Text("Amount (₹) *") },
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                    autoCorrectEnabled = false,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                ),
+                singleLine = true
+            )
+            
+            if (state.errorMessage != null) {
+                Text(
+                    text = state.errorMessage,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
                 )
-                if (state.errorMessage != null) {
-                    Text(
-                        text = state.errorMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
             }
-        },
-        confirmButton = {
-            Button(onClick = onConfirm) {
-                Text("Save Entry")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
+
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (state.addType == "debt") 
+                        MaterialTheme.colorScheme.error 
+                    else 
+                        MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Text(
+                    text = "Save Entry",
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -794,7 +882,7 @@ fun RecentTransactionItem(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${formatDateTime(item.transaction.createdAt)} • By ${resolveCreatorLabel(item.transaction.createdBy, item.creatorName, creatorNameByUserId, currentUserId, currentUserLabel)}",
+                    text = "${formatTimeOnly(item.transaction.createdAt)} • By ${resolveCreatorLabel(item.transaction.createdBy, item.creatorName, creatorNameByUserId, currentUserId, currentUserLabel)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -831,7 +919,7 @@ fun TransactionItem(
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "${formatDateTime(item.transaction.createdAt)} • By ${resolveCreatorLabel(item.transaction.createdBy, item.creatorName, creatorNameByUserId, currentUserId, currentUserLabel)}",
+                    text = "${formatTimeOnly(item.transaction.createdAt)} • By ${resolveCreatorLabel(item.transaction.createdBy, item.creatorName, creatorNameByUserId, currentUserId, currentUserLabel)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -861,6 +949,52 @@ private fun formatDateTime(timestamp: String?): String {
         formatter.format(instant.atZone(java.time.ZoneId.systemDefault()))
     } catch (e: Exception) {
         timestamp.take(20)
+    }
+}
+
+private fun formatTimeOnly(timestamp: String?): String {
+    if (timestamp.isNullOrBlank()) return ""
+    return try {
+        val instant = timestamp.toLongOrNull()?.let { java.time.Instant.ofEpochMilli(it) }
+            ?: runCatching { java.time.OffsetDateTime.parse(timestamp).toInstant() }.getOrNull()
+            ?: runCatching { java.time.Instant.parse(timestamp) }.getOrNull()
+            ?: return ""
+
+        val formatter = java.time.format.DateTimeFormatter.ofPattern(
+            "h:mm a",
+            java.util.Locale.ENGLISH
+        )
+        formatter.format(instant.atZone(java.time.ZoneId.systemDefault()))
+    } catch (e: Exception) {
+        ""
+    }
+}
+
+private fun formatDateOnly(timestamp: String?): String {
+    if (timestamp.isNullOrBlank()) return "Unknown Date"
+    return try {
+        val instant = timestamp.toLongOrNull()?.let { java.time.Instant.ofEpochMilli(it) }
+            ?: runCatching { java.time.OffsetDateTime.parse(timestamp).toInstant() }.getOrNull()
+            ?: runCatching { java.time.Instant.parse(timestamp) }.getOrNull()
+            ?: return "Unknown Date"
+
+        val localDate = instant.atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val today = java.time.LocalDate.now()
+        val yesterday = today.minusDays(1)
+
+        when (localDate) {
+            today -> "Today"
+            yesterday -> "Yesterday"
+            else -> {
+                val formatter = java.time.format.DateTimeFormatter.ofPattern(
+                    "dd MMM yyyy",
+                    java.util.Locale.ENGLISH
+                )
+                formatter.format(localDate)
+            }
+        }
+    } catch (e: Exception) {
+        "Unknown Date"
     }
 }
 
@@ -931,7 +1065,8 @@ fun MemberItem(member: com.example.ledgerapp.auth.model.ShopMember) {
                     ?: member.email
                     ?: member.userId
                 Text(text = memberLabel, fontWeight = FontWeight.Medium)
-                Text(text = member.role.uppercase(), style = MaterialTheme.typography.labelSmall)
+                val roleLabel = if (member.role.lowercase() == "owner") "CREATOR" else member.role.uppercase()
+                Text(text = roleLabel, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
